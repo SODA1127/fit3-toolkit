@@ -107,6 +107,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }          # the whole history and the tags: the changelog is the commits since the previous release
       - uses: actions/download-artifact@v8
         with: { name: dist, path: dist }
       - name: Create the release
@@ -114,5 +116,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha=$(cut -d' ' -f1 dist/*.sha256)
-          gh release create "$GITHUB_REF_NAME" dist/*.apk dist/*.sha256 --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" --notes "SHA-256: \`$sha\`"
+          prev=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          {
+            echo "SHA-256: \`$sha\`"; echo
+            if [ -n "$prev" ]; then echo "## Changes since $prev"; range="$prev..$GITHUB_REF_NAME"; else echo "## Changes"; range="$GITHUB_REF_NAME"; fi
+            echo; git log --no-merges --reverse --pretty='- %s (%h)' "$range"
+            if [ -n "$prev" ]; then echo; echo "Full diff: https://github.com/$GITHUB_REPOSITORY/compare/$prev...$GITHUB_REF_NAME"; fi
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/*.apk dist/*.sha256 --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file notes.md
