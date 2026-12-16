@@ -143,7 +143,7 @@
     <string name="install_named">Install %1$s</string>
     <string name="update_named">Update %1$s</string>
     <string name="done_title">When the watch is back, you are done</string>
-    <string name="done_body">World Clock in the app list is now the Application Hub.</string>
+    <string name="done_body">World Clock in the app list is now the Application Hub. It is listed only while World Clock is enabled in Galaxy Wearable. Open the hub on the watch once before the first install: it creates the folder the apps go to.</string>
     <string name="done_apps">Install apps in the Apps tab.</string>
     <string name="done_samsung">To use Samsung\'s app again, pair the watch in Galaxy Wearable. Close it before using this one.</string>
     <string name="done_close">Close the door (optional)</string>

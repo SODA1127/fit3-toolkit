@@ -28,7 +28,7 @@ Gradle also compiles our loader in two forms (without the reply keyboard, and wi
   4. *Options:* the reply keyboard and any set of its languages (the first one picked is the fallback), the Bluetooth patches (on by default: without them nothing can be installed from a phone or PC).
   5. *Build:* the phone patches your stock package with our loader (a few seconds) and validates the result in process.
   6. *Install:* uploads, optionally reads everything back and compares it (a switch, on by default), then starts the update. It asks twice (the second time you type `FLASH`) and runs in a foreground service. Do not touch the watch for several minutes.
-  7. *Done:* the hub is in the app list; the *Apps* tab installs apps. You can build the package again without the Bluetooth patches ([section 4](#4-the-bluetooth-patches-and-closing-the-door-when-you-are-done)).
+  7. *Done:* the hub is in the app list (World Clock's entry, listed only while World Clock is enabled in Galaxy Wearable); **open it on the watch once** before the first install, because that creates the folder the apps go to (`open error:-2` otherwise, [issue #20](https://github.com/yksen/fit3-toolkit/issues/20)). The *Apps* tab installs apps. You can build the package again without the Bluetooth patches ([section 4](#4-the-bluetooth-patches-and-closing-the-door-when-you-are-done)).
 - **Updates:** the Debug tab can look at the newest [release](https://github.com/yksen/fit3-toolkit/releases), download its APK, check it against the SHA-256 of the release and hand it to Android's installer (Android accepts it only if it is signed with the same key as the installed app). Nothing is contacted until you press *Check for updates*; a switch there makes the app check at start-up, and it is off by default.
 - **A byte-level detail:** the package built on the phone is identical to the PC's except in the four English language files, whose zlib streams differ (the phone's zlib compresses differently); their content is identical and the result passes `validate_fwd`. The watch accepted such a package (status.md).
 
@@ -85,7 +85,7 @@ python3 -I src/device/f3_flash.py out.bin --upload --verify --start-update    # 
 
 ## 3. Install apps without flashing (the hub)
 
-Open the hub once after flashing (it creates `/user/hub`), then:
+Open the hub once after flashing (it creates `/user/hub`; until then an install fails with `open error:-2`), then:
 
 ```
 python3 -I src/f3x/build_f3x.py src/watch/apps/dice.c dice.f3x --icon-kind dice      # build an app as a file (or your own .c file)

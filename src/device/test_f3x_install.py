@@ -46,7 +46,7 @@ check(refused == 6 and w.log == [], "every path but a00..a15.f3x is refused befo
 try: I.write(link, b"not an app", "/user/hub/a00.f3x"); check(False, "content")
 except L.Error: check(w.log == [], "content that is neither a valid .f3x nor the tombstone is refused")
 link.close()
-w = Watch("refuse"); code, text = run(w, "install", fc); check(code == 1 and "does not accept the file" in text, "when /user/hub does not exist the watch refuses and the tool says so")
+w = Watch("refuse"); code, text = run(w, "install", fc); check(code == 1 and "does not accept the file" in text and "opened on the watch once" in text, "when /user/hub does not exist the watch refuses and the tool says to open the hub once")
 w = Watch("corrupt"); code, text = run(w, "install", fc)
 check(code == 1 and "differs" in text, "a changed byte on the watch is found by the read-back (the app is reported unusable)")
 w = Watch("short"); code, text = run(w, "install", fc); check(code == 1 and "differs" in text, "a file stored with the wrong content is found by the read-back")

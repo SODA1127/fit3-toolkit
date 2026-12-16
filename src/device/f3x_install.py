@@ -29,7 +29,10 @@ def write(link, data, path, trace=None):
     if data != TOMBSTONE:
         try: f3x.parse(data)
         except f3x.Error as e: raise L.Error("refusing to write: not a valid .f3x (%s)" % e)
-    F.write_file(link, data, path, trace=trace)
+    try: F.write_file(link, data, path, trace=trace)
+    except L.Error as e:
+        if "open error" not in str(e): raise
+        raise L.Error("the watch does not accept the file: the folder /user/hub/ does not exist until the Application Hub has been opened on the watch once. Open the hub there (World Clock in the app list; it must be enabled in Galaxy Wearable), then try again. (%s)" % e)
 
 
 def read_slot(link, n):

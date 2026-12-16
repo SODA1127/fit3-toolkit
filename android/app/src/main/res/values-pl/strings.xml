@@ -143,7 +143,7 @@
     <string name="install_named">Zainstaluj %1$s</string>
     <string name="update_named">Aktualizuj %1$s</string>
     <string name="done_title">Gdy zegarek wróci, to koniec</string>
-    <string name="done_body">Czas na świecie na liście aplikacji to teraz Application Hub.</string>
+    <string name="done_body">Czas na świecie na liście aplikacji to teraz Application Hub. Jest widoczny tylko wtedy, gdy Czas na świecie jest włączony w Galaxy Wearable. Przed pierwszą instalacją otwórz hub na zegarku raz: tworzy folder, do którego trafiają aplikacje.</string>
     <string name="done_apps">Aplikacje instalujesz w zakładce Aplikacje.</string>
     <string name="done_samsung">Aby znów używać aplikacji Samsunga, sparuj zegarek w Galaxy Wearable. Zamknij ją przed użyciem tej.</string>
     <string name="done_close">Zamknij drzwi (opcjonalnie)</string>
