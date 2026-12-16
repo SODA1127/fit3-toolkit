@@ -134,6 +134,7 @@ object Ops {
         slotChoices.value = (0 until a.length()).map { a.getJSONObject(it).let { c -> SlotChoice(c.getInt("window"), c.getString("name"), c.getBoolean("gated"), c.getBoolean("refused")) } }
         decodeIcons(ctx)
     }
+    var iconsTried = false
     fun loadIcons(ctx: Context, addr: String) = guard(OpKind.Icons) {
         val dir = iconDir(ctx).apply { mkdirs() }
         val r = mod(ctx).callAttr("pull", addr, adapter(ctx), arrayOf("/nand/system/image/app_applist.res"), dir.absolutePath, sink, logDir(ctx)).asMap()

@@ -191,6 +191,8 @@ private fun StepOptions(manifest: Manifest?, opt: Options, stock: StockInfo?, ad
 private fun SlotPicker(opt: Options, stock: StockInfo?, addr: String, ok: Boolean, busy: Boolean) {
     val ctx = LocalContext.current; val choices by Ops.slotChoices.collectAsState(); val icons by Ops.slotIcons.collectAsState()
     LaunchedEffect(stock?.sha256, stock?.ok) { if (stock?.ok == true && choices.isEmpty() && !Ops.busy.value) OpService.run(ctx) { Ops.loadSlots(ctx) } }
+    // the icons are one read-only file of the watch: read them as soon as the names are there and the connection test has passed, once per start (the button below stays for a failed read)
+    LaunchedEffect(ok, busy, choices.isEmpty(), icons.isEmpty()) { if (ok && !busy && choices.isNotEmpty() && icons.isEmpty() && !Ops.iconsTried) { Ops.iconsTried = true; OpService.run(ctx) { Ops.loadIcons(ctx, addr) } } }
     Text(stringResource(R.string.slot_title), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(R.string.slot_body), style = small, color = muted)
     if (choices.isEmpty()) { Text(stringResource(if (stock?.ok == true) R.string.slot_loading else R.string.slot_need_stock), style = small, color = muted); return }

@@ -119,7 +119,9 @@ def slot_icons(choices_json, pack_path):
             if c["offset"] + c["size"] > len(data): continue            # a pack that is too short is not the right file
             rec = lvres.walk(data, [(c["offset"], c["size"])])[0]
             if (rec["w"], rec["h"]) != (64, 64): continue                # the app-list icons are all 64 x 64: anything else is not what we expect there
-            w, h, rgba = lvres.to_rgba(data, rec); out.append((c["window"], w, h, rgba))
+            w, h, rgba = lvres.to_rgba(data, rec); rgba = bytearray(rgba)
+            rgba[0::4], rgba[2::4] = rgba[2::4], rgba[0::4]          # lvres reads the palette as B, G, R, A; this pack's is the other way round (checked against the list on a watch: the Alarm disc is blue)
+            out.append((c["window"], w, h, bytes(rgba)))
         except (ValueError, struct.error, IndexError): continue
     return out
 

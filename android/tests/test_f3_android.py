@@ -69,6 +69,9 @@ if os.path.isfile(STOCK) and not os.environ.get("F3_SKIP_BUILD_TEST"):
     if os.path.isfile(PACK):
         ic = A.slot_icons(json.dumps(ch), PACK)
         check(len(ic) == 12 and all((w, h, len(px)) == (64, 64, 64 * 64 * 4) for _, w, h, px in ic) and {i[0] for i in ic} == {c["window"] for c in ch}, "slot_icons decodes the 12 icons of a pack pulled from the watch")
+        mean = lambda px: [sum(px[k::4]) for k in range(3)]
+        by = {i[0]: mean(i[3]) for i in ic}; alarm, calc = by[0x90], by[0x8c]
+        check(alarm[2] > alarm[0] and calc[1] > calc[0] and calc[1] > calc[2], "the icons have the colours of the watch's list (Alarm blue, Calculator green), not red and blue swapped")
         check(A.slot_icons(json.dumps(ch), STOCK) == [], "a file that is not the icon pack gives no icons instead of an error")
     # a subset of the layouts: the same loader with only KB_ORDER rewritten (the emulator test of the keyboard proves what the watch's code does with it)
     ld = open(os.path.join(var, "loader-keyboard-2b.bin"), "rb").read(); out = os.path.join(work, "out-sub.bin"); sub = ["pl", "en", "de"]; A.build_package(STOCK, ld, icon, mj, "keyboard", True, out, Sink(), sub)
