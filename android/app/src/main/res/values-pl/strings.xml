@@ -149,7 +149,7 @@
     <string name="build_slot">Zastępuje ten wpis listy aplikacji: %1$s.</string>
     <string name="done_gated">%1$s jest widoczny na liście tylko wtedy, gdy jest włączony w Galaxy Wearable. Jeśli go nie widzisz, wybierz w Opcjach inny wpis i zbuduj pakiet ponownie.</string>
     <string name="slot_title">Wpis do zastąpienia</string>
-    <string name="slot_body">Hub zajmuje miejsce jednego wpisu na liście aplikacji zegarka, a ten wpis przestaje istnieć. World Clock i Camera Remote są widoczne na zegarku tylko po włączeniu w Galaxy Wearable.</string>
+    <string name="slot_body">Hub zajmuje miejsce jednego wpisu na liście aplikacji zegarka, a ten wpis przestaje istnieć. Więcej aplikacji można włączyć w Galaxy Wearable i też je tu wybrać.</string>
     <string name="slot_loading">Czytanie wpisów z Twojego pakietu stock…</string>
     <string name="slot_need_stock">Wybierz pakiet stock w pierwszym kroku, żeby zobaczyć wpisy.</string>
     <string name="slot_icons">Pokaż ikony z zegarka</string>
