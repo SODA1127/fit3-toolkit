@@ -74,9 +74,10 @@ object Ops {
     fun remove(ctx: Context, addr: String, slot: Int, name: String? = null) = guard(OpKind.Remove, name) { mod(ctx).callAttr("remove", addr, adapter(ctx), slot, sink, logDir(ctx)); listSlots(ctx, addr) }
     fun flash(ctx: Context, addr: String, path: String, verify: Boolean, start: Boolean) =
         guard(if (start) OpKind.Flash else OpKind.Upload) { mod(ctx).callAttr("flash", addr, adapter(ctx), path, verify, start, sink, logDir(ctx)) }
+    /** the paths go over as an array: a Kotlin List of one item is a private Java class (Collections$SingletonList) that Python cannot iterate (issue #14) */
     fun pull(ctx: Context, addr: String, paths: List<String>) =
         guard(OpKind.Pull) {
-            val r = mod(ctx).callAttr("pull", addr, adapter(ctx), paths, ctx.getExternalFilesDir("pulled")!!.apply { mkdirs() }.absolutePath, sink, logDir(ctx)).asMap()
+            val r = mod(ctx).callAttr("pull", addr, adapter(ctx), paths.toTypedArray(), ctx.getExternalFilesDir("pulled")!!.apply { mkdirs() }.absolutePath, sink, logDir(ctx)).asMap()
             val bad = r.filter { it.value == null }.keys.map { it.toString() }       // pull() reports a file it could not read in the log and goes on: the status must not say "done" then
             if (bad.isNotEmpty()) throw IllegalStateException(ctx.getString(R.string.err_pull, bad.joinToString(", ")))
         }
