@@ -185,7 +185,7 @@ private fun StepOptions(manifest: Manifest?, opt: Options, stock: StockInfo?, ad
 
 /**
  * Which entry of the watch's app list the hub replaces. The names come from the stock package, the icons from the watch (one read-only file, on request); the entry is gone afterwards.
- * Only World Clock was tried on a watch, and the firmware lists it (and Camera Remote) only when the phone app enables it, so the picker says so.
+ * The firmware lists it (and Camera Remote) only when the phone app enables it, so the picker says so.
  */
 @Composable
 private fun SlotPicker(opt: Options, stock: StockInfo?, addr: String, ok: Boolean, busy: Boolean) {

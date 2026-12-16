@@ -149,7 +149,7 @@
     <string name="build_slot">It replaces this entry of the app list: %1$s.</string>
     <string name="done_gated">%1$s is listed only while it is enabled in Galaxy Wearable; if you cannot see it, pick another entry in Options and build again.</string>
     <string name="slot_title">Entry to replace</string>
-    <string name="slot_body">The hub takes the place of one entry of the watch\'s app list, and that entry is gone afterwards. Only World Clock was tried on a watch, the others only in the emulator. World Clock and Camera Remote are listed on the watch only when enabled in Galaxy Wearable.</string>
+    <string name="slot_body">The hub takes the place of one entry of the watch\'s app list, and that entry is gone afterwards. World Clock and Camera Remote are listed on the watch only when enabled in Galaxy Wearable.</string>
     <string name="slot_loading">Reading the entries from your stock package…</string>
     <string name="slot_need_stock">Choose the stock package in the first step to see the entries.</string>
     <string name="slot_icons">Show the icons from the watch</string>
