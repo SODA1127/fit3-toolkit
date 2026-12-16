@@ -47,6 +47,8 @@
     <string name="op_upload">Wysyłanie pakietu</string>
     <string name="op_pull">Pobieranie pliku</string>
     <string name="op_check_stock">Sprawdzanie pakietu stock</string>
+    <string name="op_applist">Czytanie listy aplikacji</string>
+    <string name="op_icons">Czytanie ikon</string>
     <string name="op_build">Budowanie pakietu</string>
     <string name="op_download">Pobieranie pakietu stock</string>
     <string name="op_copy_stock">Kopiowanie pakietu stock</string>
@@ -143,7 +145,15 @@
     <string name="install_named">Zainstaluj %1$s</string>
     <string name="update_named">Aktualizuj %1$s</string>
     <string name="done_title">Gdy zegarek wróci, to koniec</string>
-    <string name="done_body">Czas na świecie na liście aplikacji to teraz Application Hub. Jest widoczny tylko wtedy, gdy Czas na świecie jest włączony w Galaxy Wearable. Przed pierwszą instalacją otwórz hub na zegarku raz: tworzy folder, do którego trafiają aplikacje.</string>
+    <string name="done_body">%1$s na liście aplikacji to teraz Application Hub. Przed pierwszą instalacją otwórz hub na zegarku raz: tworzy folder, do którego trafiają aplikacje.</string>
+    <string name="build_slot">Zastępuje ten wpis listy aplikacji: %1$s.</string>
+    <string name="done_gated">%1$s jest widoczny na liście tylko wtedy, gdy jest włączony w Galaxy Wearable. Jeśli go nie widzisz, wybierz w Opcjach inny wpis i zbuduj pakiet ponownie.</string>
+    <string name="slot_title">Wpis do zastąpienia</string>
+    <string name="slot_body">Hub zajmuje miejsce jednego wpisu na liście aplikacji zegarka, a ten wpis przestaje istnieć. Na zegarku sprawdzono tylko World Clock, pozostałe tylko w emulatorze. World Clock i Camera Remote są widoczne na zegarku tylko po włączeniu w Galaxy Wearable.</string>
+    <string name="slot_loading">Czytanie wpisów z Twojego pakietu stock…</string>
+    <string name="slot_need_stock">Wybierz pakiet stock w pierwszym kroku, żeby zobaczyć wpisy.</string>
+    <string name="slot_icons">Pokaż ikony z zegarka</string>
+    <string name="slot_icons_body">Odczytuje jeden plik obrazów z zegarka (tylko odczyt). Ikony należą do Samsunga i zostają na tym telefonie.</string>
     <string name="done_apps">Aplikacje instalujesz w zakładce Aplikacje.</string>
     <string name="done_samsung">Aby znów używać aplikacji Samsunga, sparuj zegarek w Galaxy Wearable. Zamknij ją przed użyciem tej.</string>
     <string name="done_close">Zamknij drzwi (opcjonalnie)</string>

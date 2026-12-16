@@ -47,6 +47,8 @@
     <string name="op_upload">Upload</string>
     <string name="op_pull">Pull</string>
     <string name="op_check_stock">Check the stock package</string>
+    <string name="op_applist">Read the app list</string>
+    <string name="op_icons">Read the icons</string>
     <string name="op_build">Build the package</string>
     <string name="op_download">Download the stock package</string>
     <string name="op_copy_stock">Copy the stock package</string>
@@ -143,7 +145,15 @@
     <string name="install_named">Install %1$s</string>
     <string name="update_named">Update %1$s</string>
     <string name="done_title">When the watch is back, you are done</string>
-    <string name="done_body">World Clock in the app list is now the Application Hub. It is listed only while World Clock is enabled in Galaxy Wearable. Open the hub on the watch once before the first install: it creates the folder the apps go to.</string>
+    <string name="done_body">%1$s in the app list is now the Application Hub. Open the hub on the watch once before the first install: it creates the folder the apps go to.</string>
+    <string name="build_slot">It replaces this entry of the app list: %1$s.</string>
+    <string name="done_gated">%1$s is listed only while it is enabled in Galaxy Wearable; if you cannot see it, pick another entry in Options and build again.</string>
+    <string name="slot_title">Entry to replace</string>
+    <string name="slot_body">The hub takes the place of one entry of the watch\'s app list, and that entry is gone afterwards. Only World Clock was tried on a watch, the others only in the emulator. World Clock and Camera Remote are listed on the watch only when enabled in Galaxy Wearable.</string>
+    <string name="slot_loading">Reading the entries from your stock package…</string>
+    <string name="slot_need_stock">Choose the stock package in the first step to see the entries.</string>
+    <string name="slot_icons">Show the icons from the watch</string>
+    <string name="slot_icons_body">Reads one image file from the watch (read only). The icons are Samsung\'s and stay on this phone.</string>
     <string name="done_apps">Install apps in the Apps tab.</string>
     <string name="done_samsung">To use Samsung\'s app again, pair the watch in Galaxy Wearable. Close it before using this one.</string>
     <string name="done_close">Close the door (optional)</string>

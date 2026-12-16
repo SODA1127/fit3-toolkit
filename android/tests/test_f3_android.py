@@ -48,10 +48,30 @@ if os.path.isfile(STOCK) and not os.environ.get("F3_SKIP_BUILD_TEST"):
     for vid, extra in (("keyboard", ["--reply-keyboard", "--kb-lang", "all"]), ("plain", []), ("keyboard", ["--reply-keyboard", "--kb-lang", "all", "--no-bluetooth-patches"])):
         ref = os.path.join(work, "ref-%s.bin" % vid); out = os.path.join(work, "out-%s.bin" % vid)
         subprocess.run([sys.executable, "-I", os.path.join(SRC, "build_firmware.py"), STOCK, ref] + extra, check=True, capture_output=True)
-        sink = Sink(); sha = A.build_package(STOCK, open(os.path.join(var, "loader-%s.bin" % vid), "rb").read(), icon, mj, vid, "--no-bluetooth-patches" not in extra, out, sink)
+        sink = Sink(); sha = A.build_package(STOCK, open(os.path.join(var, "loader-%s-2b.bin" % vid), "rb").read(), icon, mj, vid, "--no-bluetooth-patches" not in extra, out, sink)
         check(open(out, "rb").read() == open(ref, "rb").read() and sha == hashlib.sha256(open(ref, "rb").read()).hexdigest(), "adapter build of variant %s is identical to build_firmware.py %s" % (vid, " ".join(extra)))
+    # the entry the hub replaces: the choices come from the stock package, and a build with another window is what build_firmware.py --slot makes
+    ch = json.loads(A.slot_choices(STOCK)); byname = {c["name"]: c for c in ch}
+    check(len(ch) == 12 and byname["World Clock"]["window"] == 0x2b and byname["World Clock"]["gated"] and byname["Camera Remote"]["gated"] and byname["Calculator"]["window"] == 0x8c and not byname["Calculator"]["gated"], "slot_choices lists the 12 entries of the app list, World Clock and Camera Remote gated")
+    check([c["name"] for c in ch if c["refused"]] == ["Settings"] and all(c["pack"] == "/nand/system/image/app_applist.res" and c["size"] > 4000 for c in ch), "only Settings is refused, every icon is in app_applist.res")
+    wins = {c["window"] for c in ch if not c["refused"]}
+    check({int(k) for k in json.loads(mj)["variants"][0]["windows"]} == wins == {int(k) for k in json.loads(mj)["variants"][1]["windows"]}, "the APK carries a loader for every entry that can be replaced, and none for Settings")
+    for win in sorted(wins):       # every entry: the adapter's package is what build_firmware.py --slot makes (the plain loader; the keyboard one differs only in code the slot does not touch)
+        name = next(c["name"] for c in ch if c["window"] == win); ref = os.path.join(work, "ref-%02x.bin" % win); out = os.path.join(work, "out-%02x.bin" % win)
+        subprocess.run([sys.executable, "-I", os.path.join(SRC, "build_firmware.py"), STOCK, ref, "--slot", "%#x" % win], check=True, capture_output=True)
+        A.build_package(STOCK, open(os.path.join(var, "loader-plain-%02x.bin" % win), "rb").read(), icon, mj, "plain", True, out, Sink(), None, win)
+        check(open(out, "rb").read() == open(ref, "rb").read(), "adapter build for %s (window %#x) is identical to build_firmware.py --slot" % (name, win))
+    ref = os.path.join(work, "ref-calc.bin"); out = os.path.join(work, "out-calc.bin")
+    subprocess.run([sys.executable, "-I", os.path.join(SRC, "build_firmware.py"), STOCK, ref, "--slot", "Calculator", "--reply-keyboard", "--kb-lang", "all"], check=True, capture_output=True)
+    A.build_package(STOCK, open(os.path.join(var, "loader-keyboard-8c.bin"), "rb").read(), icon, mj, "keyboard", True, out, Sink(), None, 0x8c)
+    check(open(out, "rb").read() == open(ref, "rb").read(), "adapter build with window 0x8c is identical to build_firmware.py --slot Calculator")
+    PACK = os.path.join(HERE, "..", "..", "local", "assets", "images", "app_applist.res")
+    if os.path.isfile(PACK):
+        ic = A.slot_icons(json.dumps(ch), PACK)
+        check(len(ic) == 12 and all((w, h, len(px)) == (64, 64, 64 * 64 * 4) for _, w, h, px in ic) and {i[0] for i in ic} == {c["window"] for c in ch}, "slot_icons decodes the 12 icons of a pack pulled from the watch")
+        check(A.slot_icons(json.dumps(ch), STOCK) == [], "a file that is not the icon pack gives no icons instead of an error")
     # a subset of the layouts: the same loader with only KB_ORDER rewritten (the emulator test of the keyboard proves what the watch's code does with it)
-    ld = open(os.path.join(var, "loader-keyboard.bin"), "rb").read(); out = os.path.join(work, "out-sub.bin"); sub = ["pl", "en", "de"]; A.build_package(STOCK, ld, icon, mj, "keyboard", True, out, Sink(), sub)
+    ld = open(os.path.join(var, "loader-keyboard-2b.bin"), "rb").read(); out = os.path.join(work, "out-sub.bin"); sub = ["pl", "en", "de"]; A.build_package(STOCK, ld, icon, mj, "keyboard", True, out, Sink(), sub)
     import fwd; pk = fwd.Package.load(out); main = pk.raw(fwd.MAIN); at = json.loads(mj)["variants"][1]["kb_order"]; ids = json.loads(mj)["variants"][1]["layouts"]
     A.build_package(STOCK, ld, icon, mj, "keyboard", True, os.path.join(work, "out-base.bin"), Sink()); base = fwd.Package.load(os.path.join(work, "out-base.bin")).raw(fwd.MAIN); off = [i for i in range(len(base)) if base[i:i + 25] == bytes(range(24)) + b"\xff"]
     d = [i for i in range(len(main)) if main[i] != base[i]]

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """f3_android.py: the thin Python side of the Android app. The Bluetooth socket is Kotlin's (BtSocket); this wraps it in the socket interface that f3_link.Link expects and exposes
 one function per operation of the toolkit (the same library calls the command-line tools use). `bt` objects only need: connect(addr, channel), write(bytes), read(max, timeout_ms) -> bytes | None (timeout) | empty (closed), close()."""
-import hashlib, json, os, socket
+import hashlib, json, os, socket, struct
+import lvlang, lvres
 import f3_link as L, f3_flash as F, f3x_install as I, f3_pull as P, f3x, f3_stock as S, fwd, build_package as B, validate_fwd
 
 
@@ -93,10 +94,44 @@ def stock_info(path):
     return info
 
 
-def build_package(stock_path, loader, icon, manifest_json, variant_id, bluetooth_patches, out_path, sink, languages=None):
+ICON_PACK = "/nand/system/image/app_applist.res"          # the 64 x 64 icons of the app list live on the watch, not in the package (docs/details.md)
+
+
+def slot_choices(stock_path):
+    """the entries of the app list the hub can replace, read from the user's stock package -> JSON list of {window, name, kind, icon_id, pack, offset, size, gated, refused}.
+    `gated`: the firmware lists World Clock and Camera Remote only when the phone app enables them; `refused`: the build will not take the entry over (Settings)"""
+    p = fwd.Package.load(stock_path); raw = B.check_stock(p)
+    english = next(lvlang.Lang(p.raw(k)) for k in p.paths() if k.endswith("/language_en.res"))
+    fw = lvres.Firmware(raw); out = []
+    for r in B.slot_table(raw, english):
+        icon_id = int(fw.cstr(r["icon_ptr"])); path, off, size = fw.locate(icon_id)
+        out.append({"window": r["window"], "name": r["name"], "kind": r["kind"], "icon_id": icon_id, "pack": path.split(":", 1)[-1], "offset": off, "size": size,
+                    "gated": r["kind"] in (10, 11), "refused": r["window"] in B.FORBIDDEN})
+    return json.dumps(out)
+
+
+def slot_icons(choices_json, pack_path):
+    """decodes the icons of `slot_choices` from the pack pulled from the watch (ICON_PACK) -> [(window, width, height, RGBA bytes)]; an icon that does not decode is left out"""
+    data = open(pack_path, "rb").read(); out = []
+    for c in json.loads(choices_json):
+        if c["pack"] != ICON_PACK: continue
+        try:
+            if c["offset"] + c["size"] > len(data): continue            # a pack that is too short is not the right file
+            rec = lvres.walk(data, [(c["offset"], c["size"])])[0]
+            if (rec["w"], rec["h"]) != (64, 64): continue                # the app-list icons are all 64 x 64: anything else is not what we expect there
+            w, h, rgba = lvres.to_rgba(data, rec); out.append((c["window"], w, h, rgba))
+        except (ValueError, struct.error, IndexError): continue
+    return out
+
+
+def build_package(stock_path, loader, icon, manifest_json, variant_id, bluetooth_patches, out_path, sink, languages=None, window=None):
     """patches the user's stock package with our loader, entirely on this device, and validates the result in process -> sha256 hex of `out_path`. Raises L.Error"""
     m = json.loads(manifest_json); v = next((x for x in m["variants"] if x["id"] == variant_id), None)
     if v is None: raise L.Error("unknown variant %r" % variant_id)
+    window = m["window"] if window is None else int(window)
+    if v.get("windows"):          # the loader is built for one entry of the app list: its symbols come with it (the caller passes the loader of the same window)
+        if str(window) not in v["windows"]: raise L.Error("the app list entry %#x cannot be replaced by this app" % window)
+        v = dict(v, **{k: x for k, x in v["windows"][str(window)].items() if k != "file"})
     say = lambda t: sink.line(t)
     loader = bytearray(loader)
     if v["keyboard"]:                           # the layouts in use, in the order the language button cycles them (the first is the fallback): KB_ORDER of the loader, ended by 0xff
@@ -107,7 +142,7 @@ def build_package(stock_path, loader, icon, manifest_json, variant_id, bluetooth
         loader[at:at + len(order)] = order; say("reply keyboard languages: %s" % ", ".join(chosen))
     say("patching %s with the loader '%s' (%d bytes)%s" % (os.path.basename(stock_path), v["label"], len(loader), "" if bluetooth_patches else ", WITHOUT the Bluetooth patches"))
     try:
-        B.build(stock_path, out_path, bytes(loader), label=m["label"], icon=bytes(icon), slot=m["window"], bluetooth_patches=bool(bluetooth_patches), validate=False, quiet=True,
+        B.build(stock_path, out_path, bytes(loader), label=m["label"], icon=bytes(icon), slot=window, bluetooth_patches=bool(bluetooth_patches), validate=False, quiet=True,
                 takeover={"create": v["world_create"], "event": v["world_event"]}, reply_hook={"main": v["reply_page"], "refresh": v["reply_refresh"]} if v["keyboard"] else None)
     except Exception as e: raise L.Error("the package could not be built: %s" % (e or e.__class__.__name__))
     data = open(out_path, "rb").read()

@@ -11,7 +11,7 @@ val stage = tasks.register<Sync>("stageToolkitPython") {
     from(repoSrc.dir("device")) { include("f3_link.py", "f3_flash.py", "f3x_install.py", "f3_pull.py", "f3_stock.py") }
     from(repoSrc.dir("f3x")) { include("f3x.py") }
     from(repoSrc.dir("firmware")) { include("validate_fwd.py", "build_package.py", "fwd.py") }
-    from(repoSrc.dir("assets")) { include("lvlang.py") }
+    from(repoSrc.dir("assets")) { include("lvlang.py", "lvres.py") }
     into(layout.buildDirectory.dir("toolkit-python"))
 }
 tasks.configureEach { if (name.contains("PythonSources")) dependsOn(stage) }

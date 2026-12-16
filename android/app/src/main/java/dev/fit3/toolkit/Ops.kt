@@ -2,6 +2,7 @@ package dev.fit3.toolkit
 
 import android.content.Context
 import android.bluetooth.BluetoothManager
+import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
@@ -14,6 +15,8 @@ import java.net.URL
 
 /** what the phone knows about the stock package the user supplied */
 data class StockInfo(val size: Long, val sha256: String, val known: Boolean, val ok: Boolean, val why: String)
+/** an entry of the watch's app list that the hub can replace (read from the user's stock package) */
+data class SlotChoice(val window: Int, val name: String, val gated: Boolean, val refused: Boolean)
 /** the loaders carried in the APK (assets/manifest.json) */
 data class Language(val id: String, val name: String, val layout: String)
 data class Variant(val id: String, val label: String, val size: Int, val freeUsed: Int, val free: Int, val languages: List<Language>)
@@ -23,7 +26,7 @@ data class Manifest(val variants: List<Variant>) { fun variant(id: String) = var
 /** what an operation is, for the status card and the Apps screen; the label is a string resource, so it is translated */
 enum class OpKind(@StringRes val label: Int) {
     ListApps(R.string.op_list_apps), Install(R.string.op_install), Update(R.string.op_update), Remove(R.string.op_remove), Flash(R.string.op_flash), Upload(R.string.op_upload), Pull(R.string.op_pull),
-    CheckStock(R.string.op_check_stock), BuildPackage(R.string.op_build), DownloadStock(R.string.op_download), CopyStock(R.string.op_copy_stock)
+    CheckStock(R.string.op_check_stock), AppList(R.string.op_applist), Icons(R.string.op_icons), BuildPackage(R.string.op_build), DownloadStock(R.string.op_download), CopyStock(R.string.op_copy_stock)
 }
 /** where the last operation stands: the screens react to this, never to the wording of a message */
 sealed interface OpState {
@@ -48,6 +51,9 @@ object Ops {
     val state = MutableStateFlow<OpState>(OpState.Idle)
     val stock = MutableStateFlow<StockInfo?>(null)
     val built = MutableStateFlow<String?>(null)          // sha256 of the package built on this phone (filesDir/package.bin), null when there is none
+    val slotChoices = MutableStateFlow<List<SlotChoice>>(emptyList())
+    val slotIcons = MutableStateFlow<Map<Int, Bitmap>>(emptyMap())           // window id -> the entry's icon, once the pack has been read from the watch
+    private var slotsJson: String? = null
     @Volatile var pending: (() -> Unit)? = null     // set by the UI, run once by OpService (a foreground service, so the system keeps the process alive)
     private val sink = Sink()
 
@@ -105,10 +111,10 @@ object Ops {
     fun readAsset(ctx: Context, path: String): ByteArray = ctx.assets.open(path).use { it.readBytes() }
 
     fun refreshStock(ctx: Context) = guard(OpKind.CheckStock) { refreshStockNow(ctx) }
-    fun buildPackage(ctx: Context, variantId: String, bluetoothPatches: Boolean, languages: List<String>?) = guard(OpKind.BuildPackage) {
+    fun buildPackage(ctx: Context, variantId: String, bluetoothPatches: Boolean, languages: List<String>?, window: Int) = guard(OpKind.BuildPackage) {
         built.value = null; packageFile(ctx).delete()
-        val sha = mod(ctx).callAttr("build_package", stockFile(ctx).path, readAsset(ctx, "loader-$variantId.bin"), readAsset(ctx, "icon.bin"), ctx.assets.open("manifest.json").bufferedReader().readText(),
-            variantId, bluetoothPatches, packageFile(ctx).path, sink, languages?.toTypedArray()).toString()
+        val sha = mod(ctx).callAttr("build_package", stockFile(ctx).path, readAsset(ctx, "loader-$variantId-%02x.bin".format(window)), readAsset(ctx, "icon.bin"), ctx.assets.open("manifest.json").bufferedReader().readText(),
+            variantId, bluetoothPatches, packageFile(ctx).path, sink, languages?.toTypedArray(), window).toString()
         built.value = sha
     }
     /** the optional "Download" of the stock package from a third party's repository (the user agreed in a dialog); the SHA-256 is checked afterwards like for any other file */
@@ -120,6 +126,28 @@ object Ops {
         c.inputStream.use { i -> tmp.outputStream().use { o -> val b = ByteArray(1 shl 16); while (true) { val k = i.read(b); if (k < 0) break; o.write(b, 0, k); n += k; progress.value = Triple("download", n, total) } } }
         tmp.renameTo(stockFile(ctx)); sink.line("downloaded $n bytes"); refreshStockNow(ctx)
     }
+    // ---- which entry of the app list the hub replaces: the names come from the stock package, the icons from the watch (one read-only file)
+    private fun iconDir(ctx: Context) = File(ctx.filesDir, "applist-icons")
+    fun loadSlots(ctx: Context) = guard(OpKind.AppList) {
+        val json = mod(ctx).callAttr("slot_choices", stockFile(ctx).path).toString(); slotsJson = json
+        val a = org.json.JSONArray(json)
+        slotChoices.value = (0 until a.length()).map { a.getJSONObject(it).let { c -> SlotChoice(c.getInt("window"), c.getString("name"), c.getBoolean("gated"), c.getBoolean("refused")) } }
+        decodeIcons(ctx)
+    }
+    fun loadIcons(ctx: Context, addr: String) = guard(OpKind.Icons) {
+        val dir = iconDir(ctx).apply { mkdirs() }
+        val r = mod(ctx).callAttr("pull", addr, adapter(ctx), arrayOf("/nand/system/image/app_applist.res"), dir.absolutePath, sink, logDir(ctx)).asMap()
+        if (r.any { it.value == null }) throw IllegalStateException(ctx.getString(R.string.err_pull, "app_applist.res"))
+        decodeIcons(ctx)
+    }
+    private fun decodeIcons(ctx: Context) {
+        val json = slotsJson ?: return; val pack = File(iconDir(ctx), "app_applist.res"); if (!pack.exists()) return
+        slotIcons.value = mod(ctx).callAttr("slot_icons", json, pack.path).asList().associate { t ->
+            val l = t.asList(); val w = l[1].toInt(); val h = l[2].toInt(); val px = l[3].toJava(ByteArray::class.java)
+            l[0].toInt() to Bitmap.createBitmap(IntArray(w * h) { i -> (px[4 * i + 3].toInt() and 255 shl 24) or (px[4 * i].toInt() and 255 shl 16) or (px[4 * i + 1].toInt() and 255 shl 8) or (px[4 * i + 2].toInt() and 255) }, w, h, Bitmap.Config.ARGB_8888)
+        }
+    }
+
     fun refreshStockNow(ctx: Context) {
         if (!stockFile(ctx).exists()) { stock.value = null; return }
         val r = mod(ctx).callAttr("stock_info", stockFile(ctx).path).asMap().mapKeys { it.key.toString() }

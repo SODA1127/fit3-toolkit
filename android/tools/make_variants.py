@@ -11,7 +11,10 @@ SRC = os.path.join(ROOT, "src")
 for d in ("", "watch", "assets", "firmware", "f3x"): sys.path.insert(0, os.path.join(SRC, d))
 import build_firmware, build_package, mkicon, kblang, build_f3x
 
-WINDOW = 0x2b                                           # World Clock: the one entry verified on a watch
+WINDOW = 0x2b                                           # World Clock: the default entry, and the one verified on a watch
+# the window ids of the entries of the app list that can be replaced (docs/details.md section 2, build_package.slot_table); the loader is compiled for one window id (WINDOW_ID), so it is built once
+# per entry: the same loader build_firmware.py --slot makes, which lets the tests compare the two byte for byte. Settings (0x36) is not here: replacing it would lock you out of the watch's settings.
+WINDOWS = [0x08, 0x1c, 0x22, 0x4a, 0x4e, 0x1d, 0x90, 0x4d, 0x2b, 0x47, 0x8c]
 # the loader has two forms: without the reply keyboard, and with every layout. The phone chooses the layouts in use by rewriting KB_ORDER (src/watch/kblang.py) in the package it builds, so any
 # subset, in any order, costs nothing extra; the first layout of the order is the fallback. The unused layouts stay in the flash (about 28 kB more than English alone, 42 of 62 kB in all).
 VARIANTS = [("plain", "No reply keyboard", None), ("keyboard", "Reply keyboard", list(kblang.LANGS))]
@@ -42,19 +45,26 @@ def build(out, kb_font=None):
     icon = mkicon.encode(*mkicon.draw("hub")); open(os.path.join(out, "icon.bin"), "wb").write(icon)
     free = build_package.FREE_END - build_package.FREE_START; variants = []
     for vid, label, langs in VARIANTS:
-        w = os.path.join(work, vid); os.makedirs(w)
-        loader, syms = build_firmware.make_loader(w, WINDOW, [], True, True, True, ttf if langs else None, langs or ["en"])
-        open(os.path.join(out, "loader-%s.bin" % vid), "wb").write(loader); used = len(loader) + 16 + len(icon) + 15
-        variants.append({"id": vid, "label": label, "file": "loader-%s.bin" % vid, "size": len(loader), "free_used": used, "free": free, "keyboard": langs,
-                         "kb_order": (syms["KB_ORDER"] - build_package.FREE_START) if langs else None, "layouts": langs, "languages": display_languages() if langs else None,
-                         "world_create": syms["world_create"] | 1, "world_event": syms["world_event"] | 1,
-                         "reply_page": (syms["reply_page"] | 1) if langs else None, "reply_refresh": (syms["reply_refresh"] | 1) if langs else None})
+        per = {}
+        for win in WINDOWS:
+            w = os.path.join(work, "%s-%02x" % (vid, win)); os.makedirs(w)
+            loader, syms = build_firmware.make_loader(w, win, [], True, True, True, ttf if langs else None, langs or ["en"])
+            name = "loader-%s-%02x.bin" % (vid, win); open(os.path.join(out, name), "wb").write(loader)
+            per[win] = {"file": name, "size": len(loader), "free_used": len(loader) + 16 + len(icon) + 15,
+                        "kb_order": (syms["KB_ORDER"] - build_package.FREE_START) if langs else None,
+                        "world_create": syms["world_create"] | 1, "world_event": syms["world_event"] | 1,
+                        "reply_page": (syms["reply_page"] | 1) if langs else None, "reply_refresh": (syms["reply_refresh"] | 1) if langs else None}
+        d = per[WINDOW]      # the fields of the variant itself are those of the default entry; "windows" holds one set per entry
+        variants.append({"id": vid, "label": label, "file": d["file"], "size": d["size"], "free_used": d["free_used"], "free": free, "keyboard": langs,
+                         "kb_order": d["kb_order"], "layouts": langs, "languages": display_languages() if langs else None,
+                         "world_create": d["world_create"], "world_event": d["world_event"], "reply_page": d["reply_page"], "reply_refresh": d["reply_refresh"],
+                         "windows": {str(k): v for k, v in per.items()}})
     apps = []
     for kind, src in APPS:
         f = "apps/%s.f3x" % kind
         if build_f3x.main([os.path.join(SRC, "watch", "apps", src), os.path.join(out, f), "--icon-kind", kind]): sys.exit("building %s failed" % src)
         apps.append({"id": kind, "file": f, "size": os.path.getsize(os.path.join(out, f))})
-    json.dump({"window": WINDOW, "label": "Application Hub", "icon": "icon.bin", "icon_size": len(icon), "variants": variants, "apps": apps}, open(os.path.join(out, "manifest.json"), "w"), indent=1)
+    json.dump({"window": WINDOW, "windows": WINDOWS, "label": "Application Hub", "icon": "icon.bin", "icon_size": len(icon), "variants": variants, "apps": apps}, open(os.path.join(out, "manifest.json"), "w"), indent=1)
     print("variants:", ", ".join("%s %d B" % (v["id"], v["size"]) for v in variants), "| apps:", ", ".join(a["id"] for a in apps))
 
 

@@ -7,8 +7,10 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -18,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -25,6 +28,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 private val STEPS = listOf(R.string.step_prepare, R.string.step_reset, R.string.step_connect, R.string.step_options, R.string.step_build, R.string.step_install, R.string.step_done)
+/** window id of World Clock: the entry tried on a watch, and the default */
+private const val WORLD_CLOCK = 0x2b
 private val small @Composable get() = MaterialTheme.typography.bodySmall
 
 /** The choices of the options step, kept on the phone */
@@ -35,6 +40,8 @@ private class Options(private val sp: android.content.SharedPreferences) {
     var prep by mutableStateOf(sp.getInt("prep", 0))                      // the three boxes of the first step, as bits
     fun prepSet(bit: Int, on: Boolean) { prep = if (on) prep or bit else prep and bit.inv(); sp.edit().putInt("prep", prep).apply() }
     val variant get() = if (keyboard) "keyboard" else "plain"
+    var slot by mutableStateOf(sp.getInt("slot", WORLD_CLOCK)); var slotName by mutableStateOf(sp.getString("slot_name", "World Clock") ?: "World Clock")          // the app-list entry the hub replaces (window id, name for the Done screen)
+    fun pickSlot(c: SlotChoice) { slot = c.window; slotName = c.name; sp.edit().putInt("slot", slot).putString("slot_name", slotName).apply() }
 }
 
 /**
@@ -61,10 +68,10 @@ fun ColumnScope.Setup(addr: String, setAddr: (String) -> Unit, ok: Boolean, busy
             0 -> missing = StepPrepare(stock, busy, opt)
             1 -> missing = StepReset()
             2 -> missing = StepConnect(addr, setAddr, ok, busy, tested) { tested = true; sp.edit().putString("tested", addr).apply() }
-            3 -> missing = StepOptions(manifest, opt)
+            3 -> missing = StepOptions(manifest, opt, stock, addr, ok, busy)
             4 -> missing = StepBuild(manifest, opt, built, stock, busy)
             5 -> missing = StepInstall(addr, ok, busy, built, opt)
-            else -> StepDone(opt.patches) { go(3) }
+            else -> StepDone(opt.patches, opt.slotName, Ops.slotChoices.value.firstOrNull { it.window == opt.slot }?.gated ?: (opt.slot == WORLD_CLOCK)) { go(3) }
         }
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -146,7 +153,7 @@ private fun StepConnect(addr: String, setAddr: (String) -> Unit, ok: Boolean, bu
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StepOptions(manifest: Manifest?, opt: Options): Int? {
+private fun StepOptions(manifest: Manifest?, opt: Options, stock: StockInfo?, addr: String, ok: Boolean, busy: Boolean): Int? {
     if (manifest == null) { Notice(Tone.Warn, stringResource(R.string.opt_no_loaders)) { Text(stringResource(R.string.opt_no_loaders_body), style = small) }; return R.string.gate_no_loaders }
     val kb = manifest.variant("keyboard"); val plain = manifest.variant("plain"); val v = if (opt.keyboard) kb else plain
     SwitchRow(stringResource(R.string.opt_keyboard), opt.keyboard, { opt.keyboard = it; opt.save() }, stringResource(R.string.opt_keyboard_body))
@@ -167,11 +174,39 @@ private fun StepOptions(manifest: Manifest?, opt: Options): Int? {
         else Text(stringResource(R.string.opt_follows, kb.languages.first { it.id == opt.langs.first() }.name), style = small, color = muted)
     }
     HorizontalDivider()
+    SlotPicker(opt, stock, addr, ok, busy)
+    HorizontalDivider()
     SwitchRow(stringResource(R.string.opt_patches), opt.patches, { opt.patches = it; opt.save() }, stringResource(if (opt.patches) R.string.opt_patches_on else R.string.opt_patches_off))
     HorizontalDivider()
     Text(stringResource(R.string.opt_flash_used, v.freeUsed / 1000, v.free / 1000), style = small, color = muted)
     LinearProgressIndicator(progress = { v.freeUsed.toFloat() / v.free }, Modifier.fillMaxWidth())
     return if (opt.keyboard && opt.langs.isEmpty()) R.string.gate_langs else null
+}
+
+/**
+ * Which entry of the watch's app list the hub replaces. The names come from the stock package, the icons from the watch (one read-only file, on request); the entry is gone afterwards.
+ * Only World Clock was tried on a watch, and the firmware lists it (and Camera Remote) only when the phone app enables it, so the picker says so.
+ */
+@Composable
+private fun SlotPicker(opt: Options, stock: StockInfo?, addr: String, ok: Boolean, busy: Boolean) {
+    val ctx = LocalContext.current; val choices by Ops.slotChoices.collectAsState(); val icons by Ops.slotIcons.collectAsState()
+    LaunchedEffect(stock?.sha256, stock?.ok) { if (stock?.ok == true && choices.isEmpty() && !Ops.busy.value) OpService.run(ctx) { Ops.loadSlots(ctx) } }
+    Text(stringResource(R.string.slot_title), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.slot_body), style = small, color = muted)
+    if (choices.isEmpty()) { Text(stringResource(if (stock?.ok == true) R.string.slot_loading else R.string.slot_need_stock), style = small, color = muted); return }
+    choices.filter { !it.refused }.forEach { c ->          // Settings is not offered: replacing it would lock you out of the watch's settings
+        val on = c.window == opt.slot
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).selectable(on, role = Role.RadioButton) { opt.pickSlot(c); if (Ops.built.value != null) { Ops.built.value = null; Ops.packageFile(ctx).delete() } },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            RadioButton(on, null)
+            icons[c.window]?.let { Image(it.asImageBitmap(), null, Modifier.size(48.dp)) } ?: Spacer(Modifier.size(48.dp))
+            Text(c.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+    if (icons.isEmpty()) {
+        SecondaryButton({ OpService.run(ctx) { Ops.loadIcons(ctx, addr) } }, enabled = ok && !busy) { Text(stringResource(R.string.slot_icons)) }
+        if (!ok) Why(R.string.gate_watch) else Text(stringResource(R.string.slot_icons_body), style = small, color = muted)
+    }
 }
 
 /** The languages as a list of 56 dp rows with check boxes (a chip is 32 dp high and sits too close to its neighbours); the first one picked wears the "Fallback" tag */
@@ -213,8 +248,9 @@ private fun StepBuild(manifest: Manifest?, opt: Options, built: String?, stock: 
     val canBuild = stock?.ok == true && manifest != null
     Text(stringResource(R.string.build_intro), style = MaterialTheme.typography.bodyLarge)
     Bullet(if (opt.keyboard) stringResource(R.string.build_kb, names ?: "") else stringResource(R.string.build_no_kb))
+    Bullet(stringResource(R.string.build_slot, opt.slotName))
     Bullet(stringResource(if (opt.patches) R.string.build_patches_on else R.string.build_patches_off))
-    StepAction({ OpService.run(ctx) { Ops.buildPackage(ctx, opt.variant, opt.patches, if (opt.keyboard) layouts(manifest, opt.langs) else null) } }, primary = built == null, enabled = canBuild && !busy) {
+    StepAction({ OpService.run(ctx) { Ops.buildPackage(ctx, opt.variant, opt.patches, if (opt.keyboard) layouts(manifest, opt.langs) else null, opt.slot) } }, primary = built == null, enabled = canBuild && !busy) {
         Text(stringResource(if (built == null) R.string.build_go else R.string.build_again)) }
     if (!canBuild) Why(R.string.gate_stock)
     if (built != null) Notice(Tone.Good, stringResource(R.string.build_done)) {
@@ -238,8 +274,10 @@ private fun StepInstall(addr: String, ok: Boolean, busy: Boolean, built: String?
 }
 
 @Composable
-private fun StepDone(patches: Boolean, buildWithout: () -> Unit) {
-    Notice(Tone.Good, stringResource(R.string.done_title)) { Text(stringResource(R.string.done_body), style = MaterialTheme.typography.bodyMedium) }
+private fun StepDone(patches: Boolean, slotName: String, gated: Boolean, buildWithout: () -> Unit) {
+    Notice(Tone.Good, stringResource(R.string.done_title)) {
+        Text(stringResource(R.string.done_body, slotName), style = MaterialTheme.typography.bodyMedium)
+        if (gated) Text(stringResource(R.string.done_gated, slotName), style = small) }
     Bullet(stringResource(R.string.done_apps))
     Bullet(stringResource(R.string.done_samsung))
     if (patches) {
