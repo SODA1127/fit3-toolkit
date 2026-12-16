@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -193,12 +194,23 @@ private fun SlotPicker(opt: Options, stock: StockInfo?, addr: String, ok: Boolea
     LaunchedEffect(stock?.sha256, stock?.ok) { if (stock?.ok == true && choices.isEmpty() && !Ops.busy.value) OpService.run(ctx) { Ops.loadSlots(ctx) } }
     // the icons are one read-only file of the watch: read them as soon as the names are there and the connection test has passed, once per start (the button below stays for a failed read)
     LaunchedEffect(ok, busy, choices.isEmpty(), icons.isEmpty()) { if (ok && !busy && choices.isNotEmpty() && icons.isEmpty() && !Ops.iconsTried) { Ops.iconsTried = true; OpService.run(ctx) { Ops.loadIcons(ctx, addr) } } }
-    Text(stringResource(R.string.slot_title), style = MaterialTheme.typography.titleMedium)
+    var open by rememberSaveable { mutableStateOf(false) }
+    if (choices.isEmpty()) { Text(stringResource(R.string.slot_title), style = MaterialTheme.typography.titleMedium); Text(stringResource(if (stock?.ok == true) R.string.slot_loading else R.string.slot_need_stock), style = small, color = muted); return }
+    // closed: one card with the entry that is picked; open: the whole list, and picking an entry closes it again
+    Card(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+        Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            icons[opt.slot]?.let { Image(it.asImageBitmap(), null, Modifier.size(40.dp)) } ?: Spacer(Modifier.size(40.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.slot_title), style = MaterialTheme.typography.labelMedium)
+                Text(opt.slotName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            TextButton({ open = !open }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(if (open) R.string.close else R.string.change)) }
+        }
+    }
     Text(stringResource(R.string.slot_body), style = small, color = muted)
-    if (choices.isEmpty()) { Text(stringResource(if (stock?.ok == true) R.string.slot_loading else R.string.slot_need_stock), style = small, color = muted); return }
-    choices.filter { !it.refused }.forEach { c ->          // Settings is not offered: replacing it would lock you out of the watch's settings
+    if (open) choices.filter { !it.refused }.forEach { c ->          // Settings is not offered: replacing it would lock you out of the watch's settings
         val on = c.window == opt.slot
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).selectable(on, role = Role.RadioButton) { opt.pickSlot(c); if (Ops.built.value != null) { Ops.built.value = null; Ops.packageFile(ctx).delete() } },
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).selectable(on, role = Role.RadioButton) { opt.pickSlot(c); open = false; if (Ops.built.value != null) { Ops.built.value = null; Ops.packageFile(ctx).delete() } },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             RadioButton(on, null)
             icons[c.window]?.let { Image(it.asImageBitmap(), null, Modifier.size(48.dp)) } ?: Spacer(Modifier.size(48.dp))
