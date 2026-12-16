@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     # Pull requests (also from forks) get no secrets: they build an unsigned debug APK only.
     env:
       SIGN: ${{ github.event_name != 'pull_request' }}
@@ -30,7 +30,16 @@ jobs:
       - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
       - run: pip install numpy Pillow
-      - run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi fonts-roboto
+      # a stalled connection to the package mirror once held a run for the whole job limit (v0.1.1, v0.2.0): each attempt has its own limit, and a second one follows
+      - name: Install gcc-arm-none-eabi and fonts-roboto
+        timeout-minutes: 7
+        run: |
+          for attempt in 1 2; do
+            sudo timeout 100 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update \
+              && sudo timeout 200 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y gcc-arm-none-eabi fonts-roboto && exit 0
+            echo "apt attempt $attempt failed"; sleep 5
+          done
+          exit 1
       - uses: android-actions/setup-android@v4
         with: { packages: 'platforms;android-35 build-tools;35.0.0' }
       - uses: gradle/actions/setup-gradle@v4
