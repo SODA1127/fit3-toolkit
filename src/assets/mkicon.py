@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""mkicon.py: draws our own icons (tennis ball, app grid, plus, die, planet, note, tiles; each on a coloured disc) in the style of the stock icons, as the raw body of an LVGL image.
+"""mkicon.py: draws our own icons (tennis ball, app grid, plus, die, planet, note, tiles, speech bubble; each on a coloured disc) in the style of the stock icons, as the raw body of an LVGL image.
 
     python3 -I src/assets/mkicon.py build/tennis_icon.bin [build/tennis_icon.png] [--kind tennis|hub|counter|dice]
 
@@ -21,7 +21,8 @@ KINDS = {"tennis": ((46, 128, 222), (30, 93, 182)),     # court blue
          "dice": ((154, 104, 232), (104, 60, 190)),     # purple
          "mars": ((214, 96, 52), (150, 52, 30)),        # rust red
          "memo": ((250, 204, 64), (230, 156, 24)),      # note yellow
-         "merge": ((40, 176, 186), (20, 120, 150))}     # teal
+         "merge": ((40, 176, 186), (20, 120, 150)),     # teal
+         "chat": ((96, 140, 255), (52, 88, 214))}       # blue
 WHITE = (255, 255, 255)
 
 
@@ -78,7 +79,16 @@ def _glyph_merge(x, y, rgb):
     return np.where(m[..., None], np.array(WHITE, float), rgb)
 
 
-GLYPHS = {"merge": _glyph_merge, "memo": _glyph_memo, "mars": _glyph_mars, "tennis": _glyph_tennis, "hub": _glyph_hub, "counter": _glyph_counter, "dice": _glyph_dice}
+def _glyph_chat(x, y, rgb):
+    tail = (y >= 38) & (y <= 48) & (x >= 20) & (x <= 30) & (x - 20 <= (48 - y) * 1.0)       # the bubble's tail, bottom left
+    m = _rr(x, y, 32, 29, 17.0, 12.5, 9.0) | tail                                          # a white speech bubble with three dots
+    rgb = np.where(m[..., None], np.array(WHITE, float), rgb)
+    dots = np.zeros(x.shape, bool)
+    for cx in (23, 32, 41): dots |= (x - cx) ** 2 + (y - 29) ** 2 <= 3.2 ** 2
+    return np.where(dots[..., None], np.array(KINDS["chat"][1], float), rgb)
+
+
+GLYPHS = {"chat": _glyph_chat, "merge": _glyph_merge, "memo": _glyph_memo, "mars": _glyph_mars, "tennis": _glyph_tennis, "hub": _glyph_hub, "counter": _glyph_counter, "dice": _glyph_dice}
 
 
 def draw(kind="tennis", size=SIZE):
