@@ -24,7 +24,8 @@ KINDS = {"tennis": ((46, 128, 222), (30, 93, 182)),     # court blue
          "merge": ((40, 176, 186), (20, 120, 150)),     # teal
          "chat": ((96, 140, 255), (52, 88, 214)),       # blue
          "agent": ((255, 150, 90), (214, 92, 40)),       # orange
-         "docs": ((90, 200, 190), (20, 130, 125))}       # blue
+         "docs": ((90, 200, 190), (20, 130, 125)),       # teal
+         "hop": ((120, 200, 255), (60, 140, 230))}       # blue
 WHITE = (255, 255, 255)
 
 
@@ -105,7 +106,16 @@ def _glyph_docs(x, y, rgb):
     return np.where(lines[..., None], np.array(KINDS["docs"][1], float), rgb)
 
 
-GLYPHS = {"docs": _glyph_docs, "agent": _glyph_agent, "chat": _glyph_chat, "merge": _glyph_merge, "memo": _glyph_memo, "mars": _glyph_mars, "tennis": _glyph_tennis, "hub": _glyph_hub, "counter": _glyph_counter, "dice": _glyph_dice}
+def _glyph_hop(x, y, rgb):
+    ground = (y >= 46) & (x >= 10) & (x <= 54)
+    rgb = np.where(ground[..., None], np.array((90, 60, 30), float), rgb); rgb = np.where(((y >= 44) & (y < 47) & (x >= 10) & (x <= 54))[..., None], np.array((60, 180, 60), float), rgb)
+    body = _rr(x, y, 30, 30, 9.0, 10.0, 6.0)                                                # Pip in the air, an orange blob with a leaf
+    rgb = np.where(body[..., None], np.array((255, 140, 0), float), rgb)
+    rgb = np.where(((x - 34) ** 2 + (y - 27) ** 2 <= 3.0 ** 2)[..., None], np.array(WHITE, float), rgb)
+    return np.where(_rr(x, y, 27, 19, 4.0, 1.8, 1.5)[..., None], np.array((60, 200, 80), float), rgb)
+
+
+GLYPHS = {"hop": _glyph_hop, "docs": _glyph_docs, "agent": _glyph_agent, "chat": _glyph_chat, "merge": _glyph_merge, "memo": _glyph_memo, "mars": _glyph_mars, "tennis": _glyph_tennis, "hub": _glyph_hub, "counter": _glyph_counter, "dice": _glyph_dice}
 
 
 def draw(kind="tennis", size=SIZE):
