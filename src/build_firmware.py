@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """build_firmware.py: one command from *your* stock firmware package to a package that has our watch code in place of World clock (or another app-list entry).
 
-    python3 -I src/build_firmware.py <stock R390XXU0AZA3 package.bin> <out.bin> [--hub tennis,counter,dice [--no-install] | --app tennis] [--slot "World Clock"] [--label "..."] [--languages en|all] [--no-icon] [--no-bluetooth-patches] [--reply-keyboard [--kb-lang en,pl,pt | all] [--kb-font Roboto-Medium.ttf]] | --list-slots
+    python3 -I src/build_firmware.py <stock R390XXU0AZA3 package.bin> <out.bin> [--hub tennis,counter,dice [--no-install] | --app tennis] [--slot "World Clock"] [--label "..."] [--languages en|all] [--no-icon] [--no-bluetooth-patches] [--reply-keyboard [--kb-lang en,pl,pt,ko | all] [--kb-font Roboto-Medium.ttf] [--kb-font-ko NotoSansCJKkr-Medium.otf]] | --list-slots
 
 By default the entry becomes the Application Hub with **no apps built in**: you install every app afterwards as an `.f3x` file (src/device/f3x_install.py). `--hub A,B,C` builds the demo apps tennis, counter, dice, mars into
 the firmware as well; `--app NAME` makes the entry that one app and no hub (src/watch/README.md).
@@ -11,14 +11,14 @@ Nothing of Samsung's or anybody else's is stored in this repository: you bring t
 import argparse, os, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 for d in ("watch", "assets", "firmware"): sys.path.insert(0, os.path.join(HERE, d))
-import build_loader, gen, mkicon, build_package, fwd, kblang
+import build_loader, gen, mkicon, mkfont, build_package, fwd, kblang
 
 
-def make_loader(work, window, apps, hub, install, native, kb_ttf=None, kb_langs=("en",)):
+def make_loader(work, window, apps, hub, install, native, kb_ttf=None, kb_langs=("en",), kb_ttf_ko=None):
     """compiles the loader (src/watch/hub.c with the chosen apps) for the app-list entry whose window id is `window`; returns (loader bytes, symbols). Needs arm-none-eabi-gcc"""
     out = os.path.join(work, "loader.bin")
     syms = build_loader.build(os.path.join(HERE, "watch", "hub.c"), out, quiet=True, defines=["WINDOW_ID=%#x" % window],
-                              include_dirs=[gen.generate(apps, hub, os.path.join(work, "gen"), install, native, kb_ttf, list(kb_langs))])
+                              include_dirs=[gen.generate(apps, hub, os.path.join(work, "gen"), install, native, kb_ttf, list(kb_langs), kb_ttf_ko)])
     return open(out, "rb").read(), syms
 
 
@@ -37,6 +37,7 @@ def main():
     ap.add_argument("--reply-keyboard", action="store_true", help="add a \"Write reply\" row to the page of quick replies of a notification: a keyboard (QWERTY or multi-tap, with Polish letters) whose text goes to the phone (docs/replies.md)")
     ap.add_argument("--kb-lang", default="en", help="the keyboard layouts to build in, comma-separated (default en): %s, or all. With more than one the layout follows the watch's system language (the first is the fallback) and a tap on the count at the top of the keyboard switches it" % ", ".join(kblang.LANGS))
     ap.add_argument("--kb-font", help="a TTF with Latin glyphs for the keyboard (default: Roboto Medium found with fc-match; Apache-2.0, not stored in the repository)")
+    ap.add_argument("--kb-font-ko", help="a Korean font (TTF/OTF) for the jamo of the Korean layout, ko (default: Noto Sans CJK KR Medium, Noto Sans KR or NanumGothic found with fc-match; OFL, not stored in the repository)")
     ap.add_argument("--no-icon", action="store_true", help="keep the stock icon")
     ap.add_argument("--no-bluetooth-patches", action="store_true", help="leave the watch's Bluetooth as stock: nobody in range can connect, and you cannot flash it from here again without a reset (use for the final package)")
     a = ap.parse_args()
@@ -51,10 +52,14 @@ def main():
     bad = [x for x in kb_langs if x not in kblang.LANGS]
     if bad or not kb_langs: ap.error("--kb-lang: unknown or empty (%s); choose from %s or all" % (", ".join(bad), ", ".join(kblang.LANGS)))
     if a.reply_keyboard:
-        kb_ttf = a.kb_font or subprocess.run(["fc-match", "-f", "%{file}", "Roboto:medium"], capture_output=True, text=True).stdout
-        if not kb_ttf or not os.path.isfile(kb_ttf) or "oboto" not in os.path.basename(kb_ttf) and not a.kb_font: sys.exit("--reply-keyboard needs a Roboto TTF with the Polish letters: install Roboto or pass --kb-font")
+        kb_ttf = a.kb_font or os.environ.get("F3_KB_FONT") or subprocess.run(["fc-match", "-f", "%{file}", "Roboto:medium"], capture_output=True, text=True).stdout
+        if not kb_ttf or not os.path.isfile(kb_ttf) or "oboto" not in os.path.basename(kb_ttf) and not (a.kb_font or os.environ.get("F3_KB_FONT")): sys.exit("--reply-keyboard needs a Roboto TTF with the Polish letters: install Roboto or pass --kb-font")
+    kb_ttf_ko = None
+    if a.reply_keyboard and kblang.hangul_chars(kb_langs):
+        kb_ttf_ko = a.kb_font_ko or os.environ.get("F3_KB_FONT_KO") or mkfont.find_korean_font()
+        if not kb_ttf_ko or not os.path.isfile(kb_ttf_ko): sys.exit("--kb-lang ko needs a Korean font for its jamo: install Noto Sans CJK KR (or NanumGothic) or pass --kb-font-ko")
     work = tempfile.mkdtemp(prefix="fit3_")
-    loader, syms = make_loader(work, sl["window"], apps, hub, install, hub and not a.no_native_transitions, kb_ttf, kb_langs)
+    loader, syms = make_loader(work, sl["window"], apps, hub, install, hub and not a.no_native_transitions, kb_ttf, kb_langs, kb_ttf_ko)
     label = a.label or ("Application Hub" if hub else {"tennis": "Tennis Score", "counter": "Counter", "dice": "Dice", "mars": "Mars Production"}[apps[0]])
     icon = None if a.no_icon else mkicon.encode(*mkicon.draw("hub" if hub else apps[0]))
     build_package.build(a.stock, a.out, loader, label=label, icon=icon, slot=sl["window"], languages=a.languages, force_slot=a.force_slot, bluetooth_patches=not a.no_bluetooth_patches,

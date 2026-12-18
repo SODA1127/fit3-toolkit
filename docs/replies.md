@@ -18,16 +18,30 @@ keyboard window; **Send** hands the text to the firmware's own reply sender, the
 python3 -I src/build_firmware.py local/firmware/stock-aza3.bin local/firmware/fit3-hub-reply.bin --hub counter,dice --reply-keyboard --kb-lang pl,en
 ```
 
-It works with every build mode (`--app`, `--hub`). The font is Roboto Medium, found with `fc-match` or given with `--kb-font <file.ttf>`; it is Apache-2.0 and not stored in the repository, the
-generated glyph tables go into the package.
+It works with every build mode (`--app`, `--hub`). The font is Roboto Medium, found with `fc-match` or given with `--kb-font <file.ttf>` (or `F3_KB_FONT`); it is Apache-2.0 and not stored in the repository, the
+generated glyph tables go into the package. The Korean layout also needs a Korean font for its jamo: Noto Sans CJK KR, Noto Sans KR or NanumGothic, found with `fc-match`, or `--kb-font-ko <file>` (or `F3_KB_FONT_KO`); all are OFL.
 
 ## Languages
 
-`--kb-lang` chooses the layouts that are built in: `en` (the default), `pl`, `pt`, `es`, `fr`, `de`, `it`, `nl`, `cs`, `sk`, `hu`, `hr`, `sl`, `ro`, `sv`, `nb`, `is`, `tr`, `lt`, `lv`, `et`, `ca`, `ga`, `sq`, or `all`; give several, comma-separated (`--kb-lang pl,en`). Each layout is a letter layout (QWERTY, QWERTZ or AZERTY), the letters it lacks on a layer of their own (the key after `123`, captioned with the first two) and the multi-tap groups of the T9 pad, made from the extra letters (ą with `a`, ł with `l`, ...). The capitals follow the language (Turkish `i` gives `İ`). The font holds exactly the characters of the chosen layouts.
+`--kb-lang` chooses the layouts that are built in: `en` (the default), `pl`, `pt`, `es`, `fr`, `de`, `it`, `nl`, `cs`, `sk`, `hu`, `hr`, `sl`, `ro`, `sv`, `nb`, `is`, `tr`, `lt`, `lv`, `et`, `ca`, `ga`, `sq`, `ko`, or `all`; give several, comma-separated (`--kb-lang pl,en`). Each layout is a letter layout (QWERTY, QWERTZ or AZERTY), the letters it lacks on a layer of their own (the key after `123`, captioned with the first two) and the multi-tap groups of the T9 pad, made from the extra letters (ą with `a`, ł with `l`, ...). The capitals follow the language (Turkish `i` gives `İ`). The font holds exactly the characters of the chosen layouts.
 
-With more than one layout the keyboard picks the one of the **watch's system language** (a byte in the firmware, `0x200fafe0`, an index into its 69 language packs; the language packs of one layout are, for example, `pt_rBR` and `pt_rPT`); a language without a layout of its own gets the first one of the list. The language button in the header (`PL`, shown only when the build has more than one layout) switches to the next layout, and the choice is remembered (`/user/kbd.sav`, 4 bytes together with the QWERTY/T9 switch). Not covered: scripts that need another layout and font (Cyrillic, Greek, Arabic, Hebrew, Indic, CJK, Thai, Vietnamese).
+With more than one layout the keyboard picks the one of the **watch's system language** (a byte in the firmware, `0x200fafe0`, an index into its 69 language packs; the language packs of one layout are, for example, `pt_rBR` and `pt_rPT`); a language without a layout of its own gets the first one of the list. The language button in the header (`PL`, shown only when the build has more than one layout) switches to the next layout, and the choice is remembered (`/user/kbd.sav`, 4 bytes together with the QWERTY/T9 switch). Not covered: scripts that need another layout and font (Cyrillic, Greek, Arabic, Hebrew, Indic, Chinese, Japanese, Thai, Vietnamese).
 
-Cost against a hub with no apps, measured: `en` 10 kB of the free flash, `pl,en` 12 kB, all 24 layouts 25 kB (most of it the font and the tables).
+Cost against a hub with no apps, measured: `en` 10 kB of the free flash, `pl,en` 12 kB, all 24 Latin layouts 25 kB (most of it the font and the tables); `ko,en` 15 kB, all 25 layouts 30 kB. Without `ko`, none of the Korean code is built in.
+
+### Korean (`ko`)
+
+Hangul is typed as jamo and put together into syllables as you type (`src/watch/hangul.h`): the text is the committed part and the syllable being composed, rewritten on every key.
+
+- **QWE is Dubeolsik** (the two-set layout of every Korean phone): 19 consonant and vowel keys plus 7, the shift key `↑` gives ㅃ ㅉ ㄸ ㄲ ㅆ ㅒ ㅖ for one key. No automatic capitals. A final moves on when a vowel follows (갈 + ㅏ = 가라), double finals (ㄳ ㄵ ㄶ ㄺ ㄻ ㄼ ㄽ ㄾ ㄿ ㅀ ㅄ) and compound vowels (ㅘ ㅙ ㅚ ㅝ ㅞ ㅟ ㅢ) are joined.
+- **T9 is Cheonjiin**: `ㅣ` `ㆍ` `ㅡ` on top build the vowels (ㅣㆍ = ㅏ, ㆍㅣ = ㅓ, ㆍㆍㅣ = ㅕ, ㆍㅡ = ㅗ, ㅡㆍ = ㅜ, ...; a half-built vowel shows as ㆍ after the consonant), the consonant keys under them cycle when pressed again within 0.9 s (ㄱ ㅋ ㄲ, ㄴ ㄹ, ㄷ ㅌ ㄸ, ㅂ ㅍ ㅃ, ㅅ ㅎ ㅆ, ㅈ ㅊ ㅉ, ㅇ ㅁ), and the bottom row is ㅇㅁ, space and delete. Punctuation is on the `123` layer of QWE.
+- **Delete** takes the last jamo of the syllable being composed (과 -> 고 -> ㄱ; in Cheonjiin the last stroke), then whole characters. Switching between QWE and T9, or the language, ends the syllable.
+- A syllable is three bytes: the 100-byte limit is 33 syllables. A key that would pass it buzzes and changes nothing.
+- **Fonts.** The keys show jamo from our font (the Korean font above, merged into the Roboto one: about 40 glyphs). The text can hold any of the 11,172 syllables, more than any static font would fit
+  in the free flash, so the text field uses the font of the stock reply rows (`app_get_font(0)`, a proxy that the firmware backs with the glyph files on the watch, `/nand/system/font/dynamic.res` and
+  `gdsc.bin`; they are not in the firmware package): a copy of its `lv_font_t` whose `fallback` (`+0x18`, which this LVGL follows: `0x2c2887be`) is our font, so what it lacks (the lone jamo, ㆍ) is drawn
+  by ours. The text field's height follows that font (two lines).
+- With the system language Korean (`ko`, id 28) the Korean layout is chosen by itself.
 
 ## What you get
 
@@ -68,6 +82,9 @@ Details of the firmware side: [details.md](details.md), section 8. Code: [`src/w
 | The record of the notice is found with the globals the stock rows use, and `seq_id` is at `+0x124` | watch (2026-11-02): replies reached the phone on SMS and Signal |
 | The phone accepts our text and shows it as the reply | watch (2026-11-02): SMS and Signal. That Polish letters (two UTF-8 bytes each) arrive intact in the conversation is **not yet confirmed** |
 | What the stock path does after a send (marks the notice as answered, shows its own confirmation) is **not** repeated: we show "Sent" and go back | open |
+| Korean: Dubeolsik and Cheonjiin composition, delete by jamo, every one of the 11,172 syllables typed from its jamo | PC (`src/watch/test_hangul.c`, 74 checks) |
+| Korean on the firmware: the layout from the system language, the keys, the shift key, composition through the real LVGL objects, delete, the 100-byte limit, the text field's font (a copy with our font as its fallback), what goes to the sender | emulator (`test_kbd.py`, 19 checks; skipped by a build without `ko`); pictures with `screenshot_kbd.py --ko <font.bin>` and a font of your `language_ko.res` standing in for the stock one: the lone jamo come from the fallback |
+| Korean: the stock reply font draws any syllable on the watch (the glyph files `dynamic.res`/`gdsc.bin` are on the watch only), and the phone shows the Korean text of a reply | **not yet seen on a watch** |
 
 ## The test on a watch
 

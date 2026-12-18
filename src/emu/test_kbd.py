@@ -2,7 +2,7 @@
 """test_kbd.py: the reply keyboard (src/watch/kbd.c) on the real firmware in the emulator: the patched call site, the extra row on the page of quick replies, the keyboard window (QWERTY and
 multi-tap, Polish letters, shift, delete, the 100-byte limit) and what it hands to the firmware's reply sender.
 
-    python3 -I src/build_firmware.py local/firmware/stock-aza3.bin local/firmware/fit3-hub-reply.bin --hub counter,dice --reply-keyboard --kb-lang pl,en,pt,de,fr,tr
+    python3 -I src/build_firmware.py local/firmware/stock-aza3.bin local/firmware/fit3-hub-reply.bin --hub counter,dice --reply-keyboard --kb-lang pl,en,pt,de,fr,tr,ko
     python3 -I src/firmware/fwx.py local/firmware/fit3-hub-reply.bin main local/re/main-reply.bin
     local/venv/bin/python -I src/emu/test_kbd.py
 
@@ -184,17 +184,62 @@ def main():
     kk = r.keys(k)[1]; seq = []
     for _ in range(8): r.tick += 100; r.click(r.keys(k)[1]["abcàâæ"]); seq.append([t for t in r.alltext(k) if t.endswith("_")][0][:-1])
     ok("... and the cycle includes the letters beyond the caption: A B C À Â Æ Ç 2", seq[:8] == ["A", "B", "C", "À", "Â", "Æ", "Ç", "2"], seq); e.call(A["obj_del"], k)
+    # ---- Korean (a build with ko): Dubeolsik and Cheonjiin, syllables composed as you type (src/watch/hangul.h)
+    typed = lambda k: [t for t in r.alltext(k) if t.endswith("_")][0][:-1]
+    def press(k, *labels):                                               # one key per label; "|" is a pause of a second (a Cheonjiin key then starts anew)
+        for j in labels:
+            r.tick += 1000 if j == "|" else 100
+            if j != "|": r.click(r.keys(k)[1][j])
+    qw = lambda k, s: press(k, *s)                                       # Dubeolsik: one jamo per key
+    style_font = lambda o: e.call(0x2c27a5ec, o, 0, 0x57)
+    k = open_kb(16); ours = style_font(r.children(r.keys(k)[1]["123"])[0]); e.call(A["obj_del"], k)
+    fake = e.alloc(32); e.write(fake, e.read(ours, 32)); e.hook(0x2c213a90, lambda em: fake)   # the stock reply font: on the watch backed by its glyph files; here any font will do
+    k = open_kb(28); has_ko = r.lang(k) == "KO"; e.call(A["obj_del"], k)
+    if not has_ko: print("skip: the build has no Korean layout (--kb-lang ...,ko)")
+    else:
+        k = open_kb(28); ks = keyset(k)
+        ok("system language 28 (ko) gives the Korean layout: Dubeolsik jamo, a shift key '↑', no capital at the start (ㅂ, not ㅃ)", r.lang(k) == "KO" and set("ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔㅁㄴㅇㄹㅎㅗㅓㅏㅣㅋㅌㅊㅍㅠㅜㅡ") <= ks and "↑" in ks and "ㅃ" not in ks, sorted(ks))
+        fnt = style_font(r.children(r.children(r.children(k)[-2])[0])[0])
+        ok("the text field uses a copy of the stock reply font (its glyph tables) whose fallback (+0x18) is our font, for the jamo", fnt not in (fake, ours) and e.read(fnt, 0x18) == e.read(fake, 0x18) and e.u32(fnt + 0x18) == ours, (hex(fnt), hex(e.u32(fnt + 0x18)), hex(ours)))
+        qw(k, "ㄴㅔ ㅇㅏㄹㄱㅔ↑ㅆㅅㅡㅂㄴㅣㄷㅏ")
+        ok("Dubeolsik: 네 알겠습니다 (the shift key gives ㅆ once; the final moves on: 알 + ㄱ + ㅔ = 알게)", typed(k) == "네 알겠습니다", typed(k))
+        ok("... 19 bytes: three per syllable", r.used(k) == 19, r.used(k))
+        qw(k, " ㄱㅗㅏ"); press(k, "<"); ok("delete while composing takes the last jamo: 과 -> 고", typed(k) == "네 알겠습니다 고", typed(k))
+        press(k, "<", "<"); ok("... then ㄱ, then the syllable is gone", typed(k) == "네 알겠습니다 ", typed(k))
+        press(k, "<"); ok("... and the next delete removes a whole character (the space)", typed(k) == "네 알겠습니다", typed(k))
+        qw(k, "ㄷㅏㄹㄱ"); ok("a double final: 닭", typed(k).endswith("닭"), typed(k)); qw(k, "ㅣ"); ok("a vowel after it takes its second half: 달기", typed(k).endswith("달기"), typed(k))
+        sn = len(r.sent); b_send = [c for c in r.children(k) if r.alltext(c) == ["Send"]][0]; r.click(b_send); want = "네 알겠습니다달기".encode()
+        ok("Send hands the composed text, as UTF-8, to the reply sender", r.sent[sn:] == [(7, want, len(want))], r.sent[sn:]); e.call(A["obj_del"], k)
+        k = open_kb(28)                                                      # the limit: a syllable that would pass 100 bytes is refused, the text stays
+        for _ in range(33): qw(k, "ㄱㅏ")
+        qw(k, "ㄱ"); n99 = r.used(k); r.calls.clear(); qw(k, "ㅏ")
+        ok("33 syllables are 99 bytes; ㄱ joins the last as its final (각); ㅏ would move it on and pass 100 bytes: refused with a buzz, 각 stays", n99 == 99 and r.used(k) == 99 and typed(k).endswith("각") and ("motor", 4, 1) in r.calls, (n99, r.used(k), typed(k)[-2:]))
+        e.call(A["obj_del"], k)
+        k = open_kb(28, saved=bytes([1, 0, 0, 0])); ks = keyset(k)               # Cheonjiin
+        ok("T9 in Korean is Cheonjiin: ㅣ ㆍ ㅡ, the consonant keys (two jamo as the caption), ㅇㅁ, space and delete", {"ㅣ", "ㆍ", "ㅡ", "ㄱㅋ", "ㄴㄹ", "ㄷㅌ", "ㅂㅍ", "ㅅㅎ", "ㅈㅊ", "ㅇㅁ", "_", "<"} == ks, sorted(ks))
+        press(k, "ㅅㅎ", "ㅅㅎ", "ㅣ", "ㆍ", "ㄴㄹ", "ㄱㅋ", "ㅡ", "ㄴㄹ", "ㄴㄹ"); ok("Cheonjiin: ㅅㅎ twice = ㅎ, ㅣㆍ = ㅏ, ㄴ, ㄱ, ㅡ, ㄴㄹ twice = ㄹ: 한글", typed(k) == "한글", typed(k))
+        press(k, "_", "ㄱㅋ", "ㅣ", "ㆍ", "ㄱㅋ", "ㄱㅋ", "ㄱㅋ"); ok("a consonant key pressed again cycles the final: 가 + ㄱ ㅋ ㄲ = 갂", typed(k) == "한글 갂", typed(k))
+        press(k, "|", "ㄱㅋ"); ok("after a pause the same key starts anew: 갂 + ㄱ", typed(k) == "한글 갂ㄱ", typed(k))
+        press(k, "ㆍ"); ok("a half-built vowel is shown as ㆍ after the consonant", typed(k) == "한글 갂ㄱㆍ", typed(k))
+        press(k, "ㆍ", "ㅣ"); ok("ㆍㆍㅣ = ㅕ: 겨", typed(k) == "한글 갂겨", typed(k))
+        press(k, "<"); ok("delete in Cheonjiin takes the last stroke: 겨 -> ㄱ + ᆢ (shown as ㄱㆍㆍ)", typed(k) == "한글 갂ㄱㆍㆍ", typed(k))
+        b_mode = [c for c in r.children(k) if r.alltext(c) == ["T9"]][0]; r.click(b_mode); qw(k, "ㅣ")
+        ok("the switch to Dubeolsik ends the syllable: a vowel after it does not join it", typed(k) == "한글 갂ㄱㆍㆍㅣ", typed(k)); e.call(A["obj_del"], k)
+    e.hook(0x2c213a90, lambda em: r.font)
     # switching and remembering
     k = open_kb(16); b_cnt = r.children(k)[1]; r.click(b_cnt)
     ok("a tap on the language button switches to the next language of the build (EN after PL) and saves the choice", r.lang(k) == "EN" and r.files.get("/user/kbd.sav") == bytes([0, 2, 0, 0]), (r.lang(k), r.files.get("/user/kbd.sav"))); e.call(A["obj_del"], k)
     k = open_kb(16, saved=bytes([0, 2, 0, 0])); ok("a saved choice beats the system language", r.lang(k) == "EN", r.lang(k)); e.call(A["obj_del"], k)
     k = open_kb(16, saved=struct.pack("<I", 1)); ok("an old save file (the layout switch only, 4 bytes) follows the system language", r.lang(k) == "PL" and "T9" in r.alltext(k), r.alltext(k)[:3]); e.call(A["obj_del"], k)
     k = open_kb(16, saved=bytes([0, 99, 0, 0])); ok("a damaged save file is ignored", r.lang(k) == "PL", r.lang(k)); e.call(A["obj_del"], k)
-    # ---- the layouts in use (KB_ORDER, which the Android app rewrites in the package it builds): the array is found in the image by its bytes (the build order pl,en,pt,de,fr,tr = 0..5, ended by 0xff)
-    img = open(IMG, "rb").read(); pat = bytes(range(6)) + b"\xff"; at = [i for i in range(len(img) - 7) if img[i:i + 7] == pat and 0x2c080000 + i >= 0x2c1f0000]
+    # ---- the layouts in use (KB_ORDER, which the Android app rewrites in the package it builds): the array is found in the image by its bytes (the build order pl,en,pt,de,fr,tr = 0..5, and any layouts
+    # after them, such as ko, ended by 0xff)
+    img = open(IMG, "rb").read(); NL = 6
+    while img.find(bytes(range(NL + 1)) + b"\xff", 0x2c1f0000 - 0x2c080000) >= 0 and NL < 40: NL += 1
+    pat = bytes(range(NL)) + b"\xff"; at = [i for i in range(len(img) - NL - 1) if img[i:i + NL + 1] == pat and 0x2c080000 + i >= 0x2c1f0000]
     ok("KB_ORDER is in the image exactly once, in the free flash", len(at) == 1, at)
     order = 0x2c080000 + at[0]
-    def set_order(*idx): e.write(order, bytes(idx) + b"\xff" * (7 - len(idx)))
+    def set_order(*idx): e.write(order, bytes(idx) + b"\xff" * (NL + 1 - len(idx)))
     set_order(1, 4)                                                      # English first (the fallback), then French
     k = open_kb(16); ok("order [EN, FR]: Polish is not in use, so the system language 16 falls back to the first layout, EN", r.lang(k) == "EN", r.lang(k)); r.click(r.children(k)[1])
     ok("... a tap switches to FR, the next one back to EN (only the layouts in use)", r.lang(k) == "FR", r.lang(k)); r.click(r.children(k)[1]); ok("... and back to EN", r.lang(k) == "EN", r.lang(k)); e.call(A["obj_del"], k)
@@ -203,7 +248,7 @@ def main():
     k = open_kb(16, saved=bytes([0, 5, 0, 0])); ok("order [EN, FR]: a saved choice of FR (in use) is kept", r.lang(k) == "FR", r.lang(k)); e.call(A["obj_del"], k)
     set_order(3)                                                          # one layout: no language button at all
     k = open_kb(16); tx = r.alltext(k); ok("order [DE]: one layout in use, so there is no language button (no caption of a layout among the texts) and Send is there", "Send" in tx and not {"PL", "EN", "DE", "FR", "PT", "TR"} & set(tx), tx[:6]); e.call(A["obj_del"], k)
-    set_order(0, 1, 2, 3, 4, 5)                                           # restore for the rest
+    set_order(*range(NL))                                                 # restore for the rest
     # ---- the block can be anywhere in RAM: the watch's heap is not the emulator's (a first version accepted only 0x20000000..0x20800000 and showed the error screen on the watch)
     for addr in (0x28000010, 0x2a123450):
         e.uc.mem_map(addr & ~0xfff, 0x1000); e.w32(addr, 0x3159424b); e.w32(addr + 4, 0x77); r.freed.clear()

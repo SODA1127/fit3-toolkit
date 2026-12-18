@@ -35,13 +35,15 @@ def apps_h(apps, hub, install=False, host=False, reply=False):
     return "\n".join(out) + "\n"
 
 
-def generate(apps, hub, outdir, install=False, host=False, kb_ttf=None, kb_langs=("en",)):
-    """kb_ttf: a TTF with Latin glyphs (Roboto Medium): turns on the reply keyboard (kbd.c), its font and the layouts of kb_langs (kblang.py)"""
+def generate(apps, hub, outdir, install=False, host=False, kb_ttf=None, kb_langs=("en",), kb_ttf_ko=None):
+    """kb_ttf: a TTF with Latin glyphs (Roboto Medium): turns on the reply keyboard (kbd.c), its font and the layouts of kb_langs (kblang.py).
+    kb_ttf_ko: a Korean font for the jamo of the Korean layout (needed when kb_langs has it)"""
     os.makedirs(outdir, exist_ok=True)
     if kb_ttf:
         import mkfont
         import kblang
-        open(os.path.join(outdir, "kbfont.h"), "w").write(mkfont.emit(mkfont.build(kb_ttf, 24, kblang.alphabet(list(kb_langs)), polish=False), "KB"))
+        if kblang.hangul_chars(list(kb_langs)) and not kb_ttf_ko: raise SystemExit("the Korean layout needs a Korean font for its jamo (--kb-font-ko)")
+        open(os.path.join(outdir, "kbfont.h"), "w").write(mkfont.emit(mkfont.build(kb_ttf, 24, kblang.alphabet(list(kb_langs)), polish=False, fallback=kb_ttf_ko, fallback_size=22), "KB"))
         open(os.path.join(outdir, "kblang.h"), "w").write(kblang.header(list(kb_langs)))
     open(os.path.join(outdir, "icons.h"), "w").write(icons_h()); open(os.path.join(outdir, "gen_apps.h"), "w").write(apps_h(apps, hub, install, host, bool(kb_ttf)))
     return outdir

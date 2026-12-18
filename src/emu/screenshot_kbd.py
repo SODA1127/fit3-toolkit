@@ -3,7 +3,11 @@
 
     python3 -I src/build_firmware.py local/firmware/stock-aza3.bin local/firmware/fit3-hub-reply.bin --hub counter,dice --reply-keyboard --kb-lang pl,en,pt,de,fr,tr
     python3 -I src/firmware/fwx.py local/firmware/fit3-hub-reply.bin main local/re/main-reply.bin
-    local/venv/bin/python -I src/emu/screenshot_kbd.py <outdir> [--fonts local/assets/fonts]
+    local/venv/bin/python -I src/emu/screenshot_kbd.py <outdir> [--fonts local/assets/fonts] [--ko <font.bin>]
+
+--ko (a build with --kb-lang ko): the Korean keyboard instead, Dubeolsik and Cheonjiin, with the system language set to Korean. <font.bin> stands for the font of the stock reply rows
+(app_get_font(0), on the watch backed by the watch's own glyph files): an lv_font_conv binary font, such as one embedded in your language_ko.res (src/assets/lvlang.py --fonts). The jamo it
+lacks are drawn from our font, its fallback.
 
 Same limits as screenshot.py: no real display or touch; the stock page builder runs with stand-ins for the text-id lookup and the font proxy. The Samsung fonts come from your own pulled files."""
 import os, sys
@@ -26,6 +30,11 @@ def main(argv):
     out = argv[0] if argv and not argv[0].startswith("--") else "build/shots"; fonts = argv[argv.index("--fonts") + 1] if "--fonts" in argv else FONT_DIR
     image = os.path.join(ROOT, os.environ.get("F3_REPLY_IMAGE", "local/re/main-reply.bin")); os.makedirs(out, exist_ok=True)
     s = Screen(image, fonts); e = s.e; s.seed_txt(); font = s.load_fonts()[8]
+    ko = argv[argv.index("--ko") + 1] if "--ko" in argv else None
+    if ko:                                                                            # the stand-in of the stock reply font, loaded by the firmware's lv_font_load from the fonts folder
+        s.fonts = os.path.dirname(os.path.abspath(ko)); font = e.call(0x2c288010, e.put_cstr("P:/nand/system/font/" + os.path.basename(ko)), max_insns=2_000_000_000); s.fonts = fonts
+        assert font, "lv_font_load failed for " + ko
+        e.write(0x200fafe0, bytes([28]))                                              # the system language: ko
     replies = ["Yes", "No thanks", "On my way"]
     e.hook(0x2c0ec1bc, lambda em: len(replies)); e.hook(0x2c0ec194, lambda em: (em.write(em.arg(0) + 1, replies[em.arg(2)].encode() + b"\0"), 1)[1])
     e.hook(0x2c213a90, lambda em: font); e.hook(0x2c2138cc, lambda em: e.put_cstr("No quick replies")); 
@@ -44,12 +53,26 @@ def main(argv):
     blk = e.alloc(8); e.w32(blk, 0x3159424b); e.w32(blk + 4, 0x1234)
     kb = e.call(e.u32(REC + 0x1c) & ~1, blk, max_insns=2_000_000_000); s.show(kb)
     pad = children(e, kb)[4]; keys = lambda: {label_text(e, k): k for k in children(e, pad)}
+    if ko: return korean(e, kb, pad, keys, shot, click)
     shot(kb, "kbd-empty")
     for c in "Hello wlasnie": click(keys()[c] if c in keys() else keys()[c.lower()])
     shot(kb, "kbd-typing")
     click(keys()["ąć"]); shot(kb, "kbd-polish")
     click(keys()["ab"]); shot(kb, "kbd-polish-caps"); click(keys()["abc"]); click(keys()["123"]); shot(kb, "kbd-symbols"); click(keys()["abc"])
     click([c for c in children(e, kb) if label_text(e, c) == "QWE"][0]); shot(kb, "kbd-multitap")
+    return 0
+
+
+def korean(e, kb, pad, keys, shot, click):
+    head = lambda cap: [c for c in children(e, kb) if label_text(e, c) == cap][0]
+    shot(kb, "kbd-ko-empty")
+    for j in "ㄴㅔ ㅇㅏㄹㄱㅔ^ㅆㅅㅡㅂㄴㅣㄷㅏ":                                     # ^ = the shift key (the key ㅅ is then captioned ㅆ): 네 알겠습니다
+        click(keys()["↑" if j == "^" else j])
+    shot(kb, "kbd-ko-typing")
+    click(keys()["↑"]); shot(kb, "kbd-ko-shift"); click(keys()["↑"])
+    click(head("QWE"))                                                               # Cheonjiin: ㅎ ㅣ ㆍ ㄴ ㄱ = 한ㄱ (the lone ㄱ comes from our font, the fallback)
+    k = keys(); click(k["ㅅㅎ"]); click(k["ㅅㅎ"]); click(keys()["ㅣ"]); click(keys()["ㆍ"]); click(keys()["ㄴㄹ"]); click(keys()["ㄱㅋ"])
+    shot(kb, "kbd-ko-cheonjiin")
     return 0
 
 
