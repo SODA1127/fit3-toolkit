@@ -20,21 +20,25 @@ static int mg_at(int dir, int line, int k) {
     default: return (MG_N - 1 - k) * MG_N + line;
     }
 }
-/* one move: 1 if the board changed (then the score has grown by the merged tiles), 0 if nothing moved */
-static int mg_slide(Mg *g, int dir) {
-    int moved = 0;
+/* one move: 1 if the board changed (then the score has grown by the merged tiles), 0 if nothing moved. Optional, for the animation: *merged gets a bit per cell that holds a
+ * merged tile, dest[cell] the cell each tile went to (-1 for an empty cell; the two tiles of a merge go to the same cell) */
+static int mg_slide_m(Mg *g, int dir, unsigned int *merged, signed char *dest) {
+    int moved = 0; if (merged) *merged = 0;
+    if (dest) for (int i = 0; i < MG_N * MG_N; i++) dest[i] = -1;
     for (int line = 0; line < MG_N; line++) {
-        unsigned char v[MG_N], out[MG_N]; int n = 0, m = 0;
-        for (int k = 0; k < MG_N; k++) { unsigned char x = g->c[mg_at(dir, line, k)]; if (x) v[n++] = x; }
-        for (int k = 0; k < MG_N; k++) out[k] = 0;
+        unsigned char v[MG_N], out[MG_N], joined[MG_N]; int n = 0, m = 0, from[MG_N];
+        for (int k = 0; k < MG_N; k++) { int at = mg_at(dir, line, k); unsigned char x = g->c[at]; if (x) { from[n] = at; v[n++] = x; } }
+        for (int k = 0; k < MG_N; k++) { out[k] = 0; joined[k] = 0; }
         for (int i = 0; i < n; i++) {
-            if (i + 1 < n && v[i] == v[i + 1] && v[i] < MG_MAXE) { out[m++] = (unsigned char)(v[i] + 1); g->score += 1u << (v[i] + 1); i++; }
-            else out[m++] = v[i];
+            if (i + 1 < n && v[i] == v[i + 1] && v[i] < MG_MAXE) { if (dest) dest[from[i]] = dest[from[i + 1]] = (signed char)mg_at(dir, line, m);
+                                                                     joined[m] = 1; out[m++] = (unsigned char)(v[i] + 1); g->score += 1u << (v[i] + 1); i++; }
+            else { if (dest) dest[from[i]] = (signed char)mg_at(dir, line, m); out[m++] = v[i]; }
         }
-        for (int k = 0; k < MG_N; k++) { int at = mg_at(dir, line, k); if (g->c[at] != out[k]) moved = 1; g->c[at] = out[k]; }
+        for (int k = 0; k < MG_N; k++) { int at = mg_at(dir, line, k); if (g->c[at] != out[k]) moved = 1; g->c[at] = out[k]; if (joined[k] && merged) *merged |= 1u << at; }
     }
     return moved;
 }
+static __attribute__((unused)) int mg_slide(Mg *g, int dir) { return mg_slide_m(g, dir, 0, 0); }
 static int mg_empty(const Mg *g) { int n = 0; for (int i = 0; i < MG_N * MG_N; i++) n += !g->c[i]; return n; }
 /* a slide would change the board: an empty cell, or two equal neighbours */
 static int mg_can_move(const Mg *g) {

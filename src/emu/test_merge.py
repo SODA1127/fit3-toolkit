@@ -37,9 +37,29 @@ def main():
     def open_app():
         r.click([x for x in r.children(r.list) if r.alltext(x) == ["Merge"]][0]); return r.root()
     def parts(root): k = r.children(root); return dict(score=k[0], best=k[1], board=k[2], undo=k[3], new=k[4], hint=k[5])
-    tiles = lambda P: [int(r.alltext(c)[0].replace("k", "") or 0) * (1024 if "k" in r.alltext(c)[0] else 1) for c in r.children(P["board"])]
+    def tile_val(c):
+        if e.u32(c + 0x24) & 1: return 0                         # hidden: an empty cell
+        t = r.alltext(c)[0]; return int(t.replace("k", "")) * (1024 if "k" in t else 1)
+    tiles = lambda P: [tile_val(c) for c in r.children(P["board"])[16:]]
+    def timers():                                                # the app's timers: the 500 ms one, and the animation's while it plays
+        st = e.u32(r.win + 16); out = []
+        for off in range(0, r.sizes[st], 4):
+            v = e.u32(st + off)
+            if 0x20000000 <= v < 0x20800000 and v % 4 == 0:
+                try:
+                    if e.u32(v + 12) == st and e.u32(v + 8) & 1: out.append(v)
+                except Exception: pass
+        return out
+    def frames(n=99):                                            # run the animation n frames (to its end by default); the number of frames run
+        k = 0
+        while k < n:
+            ts = timers()
+            if len(ts) < 2: break
+            r.tick += 25; e.call(e.u32(ts[1] + 8), ts[1]); k += 1
+        return k
+    def xs(cs): e.call(A["update_layout"], scr); return [e.u32(c + 0x14) for c in cs]   # coords.x1 after the layout is brought up to date
     txt = lambda o: r.text(o)
-    swipe = lambda P, d: (setattr(r, "gest", d), e.call(A["event_send"], P["board"], GESTURE, 0))
+    swipe = lambda P, d: (setattr(r, "gest", d), e.call(A["event_send"], P["board"], GESTURE, 0), frames())
 
     root = open_app(); P = parts(root); t = tiles(P)
     ok("a new game: sixteen cells, two tiles (2 or 4), score 0, Undo off", len(t) == 16 and sum(1 for v in t if v) == 2 and set(v for v in t if v) <= {2, 4} and txt(P["score"]) == "Score 0", t)
@@ -51,7 +71,14 @@ def main():
     # a board of our own
     r.files[PATH] = save([2, 2, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8]); root = open_app(); P = parts(root)
     ok("a saved game is read back", tiles(P) == [2, 2, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8], tiles(P))
-    r.calls.clear(); swipe(P, LEFT); t = tiles(P)
+    r.calls.clear(); setattr(r, "gest", LEFT); e.call(A["event_send"], P["board"], GESTURE, 0)
+    tl = r.children(P["board"])[16:]; x0 = xs([tl[i] for i in (1, 2, 15)])
+    ok("right after the swipe the tiles still show the old board (they slide from there)", tiles(P)[:3] == [2, 2, 4], tiles(P))
+    frames(2); x2 = xs([tl[i] for i in (1, 2, 15)])
+    ok("... two frames on, the moving tiles are on their way left (2 at cell 1, 4 at cell 2, 8 at cell 15)", all(b < a for a, b in zip(x0, x2)), (x0, x2))
+    n = frames(); t = tiles(P)
+    ok("... the animation ends by itself (10 frames, then its timer is gone)", n == 8 and len(timers()) == 1, n)
+    ok("... and every tile is back in its own cell", xs(tl) == xs(r.children(P["board"])[:16]))
     ok("a swipe to the left: 2 2 4 -> 4 4, 8 moves to the left edge, one new tile", t[:2] == [4, 4] and t[12] == 8 and sum(1 for v in t if v) == 4, t)
     ok("... the score counts the merged tile (4), Best follows", txt(P["score"]) == "Score 4" and txt(P["best"]) == "Best 4", (txt(P["score"]), txt(P["best"])))
     ok("... the swipe is consumed and does not leave the app", ("consume",) in r.calls and not any(c[0] == "wm_open" for c in r.calls) and r.root() == root, r.calls)
@@ -74,7 +101,7 @@ def main():
     r.click(P["new"]); ok("... and New starts over at once (no question)", sum(1 for v in tiles(P) if v) == 2 and txt(P["hint"]) == "Swipe on the board")
     # big numbers fit their cell
     r.gesture(2); r.files[PATH] = save([2, 1024, 16384, 131072] + [0] * 12, 0, 0); root = open_app(); P = parts(root)
-    big = [r.alltext(c)[0] for c in r.children(P["board"])[:4]]
+    big = [r.alltext(c)[0] for c in r.children(P["board"])[16:20]]
     ok("large tiles fit their cell: 1024 in full, then 16k and 128k", big == ["2", "1024", "16k", "128k"], big)
     r.gesture(2); packed = [2, 4, 8, 16] + [0] * 12; r.files[PATH] = save(packed, 0, 0); root = open_app(); P = parts(root)
     swipe(P, LEFT); ok("a swipe that moves nothing adds no tile and leaves Undo off", tiles(P) == packed, tiles(P))

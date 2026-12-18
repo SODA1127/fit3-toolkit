@@ -16,7 +16,11 @@ int main(void) {
     { int a[16] = { 2,2,2,2, 4,4,8,0, 2,0,2,0, 0,0,0,2 }; Mg g = board(a);
       int r[16] = { 4,4,0,0, 8,8,0,0, 4,0,0,0, 2,0,0,0 };
       ok("left: 2 2 2 2 -> 4 4 (once per move), 4 4 8 -> 8 8, gaps close", mg_slide(&g, MG_LEFT) && same(&g, r));
-      ok("... the score grows by the new tiles: 4 + 4 + 8 + 4 = 20", g.score == 20); }
+      ok("... the score grows by the new tiles: 4 + 4 + 8 + 4 = 20", g.score == 20);
+      Mg h = board(a); unsigned int mask = 0; signed char dest[16]; mg_slide_m(&h, MG_LEFT, &mask, dest);
+      ok("the merged cells are reported: row 0 cells 0 and 1, row 1 cell 0 (its 8 only moved), row 2 cell 0", mask == ((1u << 0) | (1u << 1) | (1u << 4) | (1u << 8)));
+      signed char want[16] = { 0,0,1,1, 4,4,5,-1, 8,-1,8,-1, -1,-1,-1,12 };
+      ok("where each tile went: the pairs of a merge to one cell, the rest packed to the left, empty cells -1", memcmp(dest, want, 16) == 0); }
     { int a[16] = { 2,2,4,0, 0,0,0,0, 0,0,0,0, 0,0,0,0 }; Mg g = board(a);
       int r[16] = { 0,0,4,4, 0,0,0,0, 0,0,0,0, 0,0,0,0 };
       ok("right: 2 2 4 -> _ _ 4 4 (the pair nearest the edge first)", mg_slide(&g, MG_RIGHT) && same(&g, r)); }
