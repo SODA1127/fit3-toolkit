@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""mkicon.py: draws our own icons (tennis ball, app grid, plus, die, planet, note; each on a coloured disc) in the style of the stock icons, as the raw body of an LVGL image.
+"""mkicon.py: draws our own icons (tennis ball, app grid, plus, die, planet, note, tiles; each on a coloured disc) in the style of the stock icons, as the raw body of an LVGL image.
 
     python3 -I src/assets/mkicon.py build/tennis_icon.bin [build/tennis_icon.png] [--kind tennis|hub|counter|dice]
 
@@ -20,7 +20,8 @@ KINDS = {"tennis": ((46, 128, 222), (30, 93, 182)),     # court blue
          "counter": ((250, 168, 44), (226, 118, 22)),   # orange
          "dice": ((154, 104, 232), (104, 60, 190)),     # purple
          "mars": ((214, 96, 52), (150, 52, 30)),        # rust red
-         "memo": ((250, 204, 64), (230, 156, 24))}      # note yellow
+         "memo": ((250, 204, 64), (230, 156, 24)),      # note yellow
+         "merge": ((40, 176, 186), (20, 120, 150))}     # teal
 WHITE = (255, 255, 255)
 
 
@@ -72,7 +73,12 @@ def _glyph_memo(x, y, rgb):
     return np.where(lines[..., None], np.array(KINDS["memo"][1], float), rgb)
 
 
-GLYPHS = {"memo": _glyph_memo, "mars": _glyph_mars, "tennis": _glyph_tennis, "hub": _glyph_hub, "counter": _glyph_counter, "dice": _glyph_dice}
+def _glyph_merge(x, y, rgb):
+    m = _rr(x, y, 21, 37, 7.0, 7.0, 2.5) | _rr(x, y, 39, 27, 12.0, 12.0, 3.5)     # a small tile and the bigger one it grows into
+    return np.where(m[..., None], np.array(WHITE, float), rgb)
+
+
+GLYPHS = {"merge": _glyph_merge, "memo": _glyph_memo, "mars": _glyph_mars, "tennis": _glyph_tennis, "hub": _glyph_hub, "counter": _glyph_counter, "dice": _glyph_dice}
 
 
 def draw(kind="tennis", size=SIZE):
