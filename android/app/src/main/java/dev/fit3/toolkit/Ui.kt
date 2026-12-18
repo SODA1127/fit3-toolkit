@@ -351,10 +351,34 @@ fun DevicePickerDialog(addr: String, set: (String) -> Unit, onDismiss: () -> Uni
                 if (bonded.isEmpty()) Text(stringResource(R.string.paired_none), style = MaterialTheme.typography.bodySmall, color = muted)
                 else if (fits.isEmpty()) Text(stringResource(R.string.paired_no_fit), style = MaterialTheme.typography.bodySmall, color = muted)
                 fits.forEach { entry(it) }
+                PairByAddress { refresh++ }
                 if (others.isNotEmpty()) { Text(stringResource(R.string.paired_others), Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = muted); others.forEach { entry(it) } }
             }
         },
         confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } }, dismissButton = { TextButton({ refresh++ }) { Text(stringResource(R.string.refresh)) } })
+}
+
+/** Pairs a device by its address, for phones whose Bluetooth settings hand a Galaxy wearable to Galaxy Wearable instead of pairing it (Samsung): asks for a bond over BR/EDR, where the
+ * serial service is (the hidden createBond(transport); plain createBond() if that is refused). The watch must be on its setup screen or otherwise connectable. */
+@SuppressLint("MissingPermission")
+@Composable
+fun PairByAddress(onDone: () -> Unit) {
+    val ctx = LocalContext.current; var text by rememberSaveable { mutableStateOf("") }; var msg by remember { mutableStateOf("") }
+    val valid = Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}").matches(text.trim())
+    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.pair_by_address), style = MaterialTheme.typography.labelLarge, color = muted)
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("AA:BB:CC:DD:EE:FF") },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false))
+        TextButton({
+            msg = try {
+                val d = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter.getRemoteDevice(text.trim().uppercase())
+                val started = try { BluetoothDevice::class.java.getMethod("createBond", Int::class.javaPrimitiveType).invoke(d, 1) as Boolean } catch (_: Exception) { d.createBond() }
+                ctx.getString(if (started) R.string.pair_started else R.string.pair_refused)
+            } catch (e: Exception) { e.message ?: e.toString() }
+            onDone()
+        }, enabled = valid, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.pair)) }
+        if (msg.isNotEmpty()) Text(msg, style = MaterialTheme.typography.bodySmall, color = muted)
+    }
 }
 
 // ---- the two dialogs in front of an update of the watch, shared by the wizard and the Debug tab
