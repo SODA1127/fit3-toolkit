@@ -31,12 +31,12 @@ jobs:
         with: { python-version: '3.12' }
       - run: pip install numpy Pillow
       # a stalled connection to the package mirror once held a run for the whole job limit (v0.1.1, v0.2.0): each attempt has its own limit, and a second one follows
-      - name: Install gcc-arm-none-eabi and fonts-roboto
+      - name: Install gcc-arm-none-eabi, fonts-roboto and fonts-nanum (the jamo of the Korean keyboard; small, unlike fonts-noto-cjk)
         timeout-minutes: 7
         run: |
           for attempt in 1 2; do
             sudo timeout 100 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update \
-              && sudo timeout 200 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y gcc-arm-none-eabi fonts-roboto && exit 0
+              && sudo timeout 200 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y gcc-arm-none-eabi fonts-roboto fonts-nanum && exit 0
             echo "apt attempt $attempt failed"; sleep 5
           done
           exit 1

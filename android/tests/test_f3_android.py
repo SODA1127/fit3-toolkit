@@ -76,9 +76,9 @@ if os.path.isfile(STOCK) and not os.environ.get("F3_SKIP_BUILD_TEST"):
     # a subset of the layouts: the same loader with only KB_ORDER rewritten (the emulator test of the keyboard proves what the watch's code does with it)
     ld = open(os.path.join(var, "loader-keyboard-2b.bin"), "rb").read(); out = os.path.join(work, "out-sub.bin"); sub = ["pl", "en", "de"]; A.build_package(STOCK, ld, icon, mj, "keyboard", True, out, Sink(), sub)
     import fwd; pk = fwd.Package.load(out); main = pk.raw(fwd.MAIN); at = json.loads(mj)["variants"][1]["kb_order"]; ids = json.loads(mj)["variants"][1]["layouts"]
-    A.build_package(STOCK, ld, icon, mj, "keyboard", True, os.path.join(work, "out-base.bin"), Sink()); base = fwd.Package.load(os.path.join(work, "out-base.bin")).raw(fwd.MAIN); off = [i for i in range(len(base)) if base[i:i + 25] == bytes(range(24)) + b"\xff"]
+    A.build_package(STOCK, ld, icon, mj, "keyboard", True, os.path.join(work, "out-base.bin"), Sink()); base = fwd.Package.load(os.path.join(work, "out-base.bin")).raw(fwd.MAIN); nl = len(ids); off = [i for i in range(len(base)) if base[i:i + nl + 1] == bytes(range(nl)) + b"\xff"]
     d = [i for i in range(len(main)) if main[i] != base[i]]
-    check(len(off) == 1 and len([i for i in d if i < 8192]) == 4 and set(i for i in d if i >= 8192) <= set(range(off[0], off[0] + 25)) and main[off[0]:off[0] + 5] == bytes([ids.index("pl"), ids.index("en"), ids.index("de"), 0xff, 0xff]), "a subset of languages changes only KB_ORDER (pl, en, de, then end marks) and the image's CRC")
+    check(len(off) == 1 and len([i for i in d if i < 8192]) == 4 and set(i for i in d if i >= 8192) <= set(range(off[0], off[0] + nl + 1)) and main[off[0]:off[0] + 5] == bytes([ids.index("pl"), ids.index("en"), ids.index("de"), 0xff, 0xff]), "a subset of languages changes only KB_ORDER (pl, en, de, then end marks) and the image's CRC")
     langs = json.loads(mj)["variants"][1]["languages"]
     check([x["name"] for x in langs] == sorted(x["name"] for x in langs) and {x["layout"] for x in langs} == set(ids) and {"bs", "hr", "da", "nb", "az", "tr", "fi", "sv"} <= {x["id"] for x in langs}, "the languages to pick are sorted by name, each on its own, and every layout can be picked")
     for bad in ([], ["xx"], ["pl", "pl"]):

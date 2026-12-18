@@ -16,7 +16,7 @@ val stage = tasks.register<Sync>("stageToolkitPython") {
 }
 tasks.configureEach { if (name.contains("PythonSources")) dependsOn(stage) }
 
-// Our loader in a few variants, the icon and the example apps, built from src/ on this machine (needs arm-none-eabi-gcc, numpy, Pillow, Roboto). Nothing of Samsung's. `-PskipVariants` builds an APK
+// Our loader in a few variants, the icon and the example apps, built from src/ on this machine (needs arm-none-eabi-gcc, numpy, Pillow, Roboto, a Korean font such as Noto Sans CJK KR). Nothing of Samsung's. `-PskipVariants` builds an APK
 // without them: the wizard cannot build a package then, and only a ready package can be uploaded (Debug tab).
 val variantsDir = layout.buildDirectory.dir("variants")
 val makeVariants = tasks.register<Exec>("makeVariants") {
