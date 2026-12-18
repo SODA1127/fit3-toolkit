@@ -111,10 +111,10 @@ object Ops {
     fun readAsset(ctx: Context, path: String): ByteArray = ctx.assets.open(path).use { it.readBytes() }
 
     fun refreshStock(ctx: Context) = guard(OpKind.CheckStock) { refreshStockNow(ctx) }
-    fun buildPackage(ctx: Context, variantId: String, bluetoothPatches: Boolean, languages: List<String>?, window: Int) = guard(OpKind.BuildPackage) {
+    fun buildPackage(ctx: Context, variantId: String, bluetoothPatches: Boolean, languages: List<String>?, window: Int, labelKo: String = "") = guard(OpKind.BuildPackage) {
         built.value = null; packageFile(ctx).delete()
         val sha = mod(ctx).callAttr("build_package", stockFile(ctx).path, readAsset(ctx, "loader-$variantId-%02x.bin".format(window)), readAsset(ctx, "icon.bin"), ctx.assets.open("manifest.json").bufferedReader().readText(),
-            variantId, bluetoothPatches, packageFile(ctx).path, sink, languages?.toTypedArray(), window).toString()
+            variantId, bluetoothPatches, packageFile(ctx).path, sink, languages?.toTypedArray(), window, labelKo).toString()
         built.value = sha
     }
     /** the optional "Download" of the stock package from a third party's repository (the user agreed in a dialog); the SHA-256 is checked afterwards like for any other file */

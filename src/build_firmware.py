@@ -30,6 +30,7 @@ def main():
     ap.add_argument("--no-native-transitions", action="store_true", help="a hub that opens an app inside its own window (no slide animation) instead of as a window of its own (the default; docs/details.md section 2)")
     ap.add_argument("--no-install", action="store_true", help="a hub without the loader of installable .f3x apps (saves about 1 kB; without the Bluetooth patches nothing can be installed anyway)")
     ap.add_argument("--label", help="name in the app list (replaces the entry's name; longer than 11 characters wraps onto two lines). Default: the app's name, or Application Hub")
+    ap.add_argument("--label-lang", action="append", default=[], metavar="LANG=NAME", help="the name in the app list in one language file, e.g. ko=앱 모음 (any text, if that file's font has its characters); repeatable")
     ap.add_argument("--slot", default="World Clock", help="the app-list entry to replace, by name or window id (default World Clock; --list-slots)")
     ap.add_argument("--list-slots", action="store_true", help="show the entries of the app list that can be replaced and exit")
     ap.add_argument("--force-slot", action="store_true", help="allow Settings (it would lock you out of the settings: do not)")
@@ -57,7 +58,7 @@ def main():
     loader, syms = make_loader(work, sl["window"], apps, hub, install, hub and not a.no_native_transitions, kb_ttf, kb_langs, kb_ttf_ko)
     label = a.label or ("Application Hub" if hub else {"tennis": "Tennis Score", "counter": "Counter", "dice": "Dice", "mars": "Mars Production"}[apps[0]])
     icon = None if a.no_icon else mkicon.encode(*mkicon.draw("hub" if hub else apps[0]))
-    build_package.build(a.stock, a.out, loader, label=label, icon=icon, slot=sl["window"], languages=a.languages, force_slot=a.force_slot, bluetooth_patches=not a.no_bluetooth_patches,
+    build_package.build(a.stock, a.out, loader, label=label, labels=dict(x.split("=", 1) for x in a.label_lang), icon=icon, slot=sl["window"], languages=a.languages, force_slot=a.force_slot, bluetooth_patches=not a.no_bluetooth_patches,
                         takeover={"create": syms["world_create"] | 1, "event": syms["world_event"] | 1}, reply_hook={"main": syms["reply_page"] | 1, "refresh": syms["reply_refresh"] | 1} if kb_ttf else None)
     size = len(loader); free = build_package.FREE_END - build_package.FREE_START; used = size + (16 + len(icon) + 15 if icon else 0)
     print("done:", a.out, "(%s replaces %s)" % ("hub of " + (", ".join(apps) or "installed apps") + (" + installable apps" if install else "") if hub else apps[0], sl["name"]))

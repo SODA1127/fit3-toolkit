@@ -126,7 +126,7 @@ def slot_icons(choices_json, pack_path):
     return out
 
 
-def build_package(stock_path, loader, icon, manifest_json, variant_id, bluetooth_patches, out_path, sink, languages=None, window=None):
+def build_package(stock_path, loader, icon, manifest_json, variant_id, bluetooth_patches, out_path, sink, languages=None, window=None, label_ko=None):
     """patches the user's stock package with our loader, entirely on this device, and validates the result in process -> sha256 hex of `out_path`. Raises L.Error"""
     m = json.loads(manifest_json); v = next((x for x in m["variants"] if x["id"] == variant_id), None)
     if v is None: raise L.Error("unknown variant %r" % variant_id)
@@ -144,7 +144,9 @@ def build_package(stock_path, loader, icon, manifest_json, variant_id, bluetooth
         loader[at:at + len(order)] = order; say("reply keyboard languages: %s" % ", ".join(chosen))
     say("patching %s with the loader '%s' (%d bytes)%s" % (os.path.basename(stock_path), v["label"], len(loader), "" if bluetooth_patches else ", WITHOUT the Bluetooth patches"))
     try:
-        B.build(stock_path, out_path, bytes(loader), label=m["label"], icon=bytes(icon), slot=window, bluetooth_patches=bool(bluetooth_patches), validate=False, quiet=True,
+        labels = {"ko": str(label_ko).strip()} if label_ko and str(label_ko).strip() else None
+        if labels: say("the name in Korean: %s" % labels["ko"])
+        B.build(stock_path, out_path, bytes(loader), label=m["label"], labels=labels, icon=bytes(icon), slot=window, bluetooth_patches=bool(bluetooth_patches), validate=False, quiet=True,
                 takeover={"create": v["world_create"], "event": v["world_event"]}, reply_hook={"main": v["reply_page"], "refresh": v["reply_refresh"]} if v["keyboard"] else None)
     except Exception as e: raise L.Error("the package could not be built: %s" % (e or e.__class__.__name__))
     data = open(out_path, "rb").read()

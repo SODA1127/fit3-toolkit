@@ -170,6 +170,8 @@
     <string name="paired_none">No paired devices yet.</string>
     <string name="pair_by_address">Pair by address (when the Bluetooth settings open Galaxy Wearable instead)</string>
     <string name="pair">Pair</string>
+    <string name="opt_label_ko">Name on a watch in Korean (optional)</string>
+    <string name="opt_label_ko_hint">Empty keeps the stock name. Only characters the watch\'s Korean font has: e.g. 앱 모음, 내 앱, 미니앱, 도구 (not 허브). The build says which are missing.</string>
     <string name="pair_started">Pairing started: confirm the code on the phone and the watch, then Refresh.</string>
     <string name="pair_refused">The phone refused to start pairing (already paired, or Bluetooth off).</string>
     <string name="paired_no_fit">No paired Galaxy Fit found. Pair the watch, then tap Refresh.</string>

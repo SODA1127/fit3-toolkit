@@ -42,6 +42,7 @@ Seen on a second watch (2026-12-03, [issue #3](https://github.com/yksen/fit3-too
 | A package without the Bluetooth patches (`--no-bluetooth-patches`) | PC: built and validated; **open on a watch** |
 | The first flash on a watch that never had the patches (factory reset, setup screen) | watch (2026-11-22, a second watch, from Windows 11): upload, read-back and `--start-update` worked, and the hub and its app were there after setting the watch up with the phone. Pairing and interrupted sessions: [howto.md](howto.md#on-windows) |
 | Names in all languages (`--languages all`) | PC: the structure of all 69 language files is checked; **open** on a non-English watch |
+| A name of its own in one language (`--label-lang ko=...`, the wizard's Korean field) | PC: written into `language_ko.res`, every character checked against that file's font, validated; **open** on a watch |
 
 ## Tools
 

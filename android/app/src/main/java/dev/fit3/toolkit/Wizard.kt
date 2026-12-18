@@ -37,7 +37,8 @@ private val small @Composable get() = MaterialTheme.typography.bodySmall
 private class Options(private val sp: android.content.SharedPreferences) {
     var keyboard by mutableStateOf(sp.getBoolean("keyboard", true)); var patches by mutableStateOf(sp.getBoolean("patches", true)); var verify by mutableStateOf(sp.getBoolean("verify", true))
     var langs by mutableStateOf((sp.getString("langs", "en") ?: "en").split(",").filter { it.isNotEmpty() })      // in the order the watch cycles them; the first is the fallback
-    fun save() { sp.edit().putBoolean("keyboard", keyboard).putBoolean("patches", patches).putBoolean("verify", verify).putString("langs", langs.joinToString(",")).apply() }
+    var labelKo by mutableStateOf(sp.getString("label_ko", "") ?: "")                         // the entry's name on a watch in Korean (empty: the stock name stays)
+    fun save() { sp.edit().putBoolean("keyboard", keyboard).putBoolean("patches", patches).putBoolean("verify", verify).putString("langs", langs.joinToString(",")).putString("label_ko", labelKo).apply() }
     var prep by mutableStateOf(sp.getInt("prep", 0))                      // the three boxes of the first step, as bits
     fun prepSet(bit: Int, on: Boolean) { prep = if (on) prep or bit else prep and bit.inv(); sp.edit().putInt("prep", prep).apply() }
     val variant get() = if (keyboard) "keyboard" else "plain"
@@ -177,6 +178,9 @@ private fun StepOptions(manifest: Manifest?, opt: Options, stock: StockInfo?, ad
     HorizontalDivider()
     SlotPicker(opt, stock, addr, ok, busy)
     HorizontalDivider()
+    OutlinedTextField(opt.labelKo, { opt.labelKo = it.take(12); opt.save() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.opt_label_ko)) },
+        supportingText = { Text(stringResource(R.string.opt_label_ko_hint), style = small, color = muted) })
+    HorizontalDivider()
     SwitchRow(stringResource(R.string.opt_patches), opt.patches, { opt.patches = it; opt.save() }, stringResource(if (opt.patches) R.string.opt_patches_on else R.string.opt_patches_off))
     HorizontalDivider()
     Text(stringResource(R.string.opt_flash_used, v.freeUsed / 1000, v.free / 1000), style = small, color = muted)
@@ -264,7 +268,7 @@ private fun StepBuild(manifest: Manifest?, opt: Options, built: String?, stock: 
     Bullet(if (opt.keyboard) stringResource(R.string.build_kb, names ?: "") else stringResource(R.string.build_no_kb))
     Bullet(stringResource(R.string.build_slot, opt.slotName))
     Bullet(stringResource(if (opt.patches) R.string.build_patches_on else R.string.build_patches_off))
-    StepAction({ OpService.run(ctx) { Ops.buildPackage(ctx, opt.variant, opt.patches, if (opt.keyboard) layouts(manifest, opt.langs) else null, opt.slot) } }, primary = built == null, enabled = canBuild && !busy) {
+    StepAction({ OpService.run(ctx) { Ops.buildPackage(ctx, opt.variant, opt.patches, if (opt.keyboard) layouts(manifest, opt.langs) else null, opt.slot, opt.labelKo) } }, primary = built == null, enabled = canBuild && !busy) {
         Text(stringResource(if (built == null) R.string.build_go else R.string.build_again)) }
     if (!canBuild) Why(R.string.gate_stock)
     if (built != null) Notice(Tone.Good, stringResource(R.string.build_done)) {

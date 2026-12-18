@@ -98,9 +98,18 @@ def check_stock(p):
     return raw
 
 
-def build(stock, out, loader, takeover, loader_addr=FREE_START, label="Tennis", validate=True, quiet=False, icon=None, slot=0x2b, languages="en", force_slot=False, bluetooth_patches=True, reply_hook=None):
+def label_missing(L, text_id, text):
+    """the characters of `text` that the font of string `text_id` of the language file L (an lvlang.Lang) cannot draw: the language packs carry subset fonts"""
+    import lvfont
+    key = L.font_key(text_id); font = next((lvfont.Font(L.d[o:o + s]) for o, s, k in L.fonts if k == key), None)
+    if font is None: return []                                                                     # no font of its own: the watch's fallback draws it; nothing to check
+    return sorted({ch for ch in text if ch != " " and not font.gid(ord(ch))})
+
+
+def build(stock, out, loader, takeover, loader_addr=FREE_START, label="Tennis", validate=True, quiet=False, icon=None, slot=0x2b, languages="en", force_slot=False, bluetooth_patches=True, reply_hook=None, labels=None):
     """reply_hook = {"main": Thumb address, "refresh": Thumb address} of reply_page and reply_refresh inside `loader` (the reply keyboard): the two places that build the stock page of quick replies are pointed at them. takeover = {"create": Thumb address, "event": Thumb address} of the two window functions inside `loader`"""
     log = (lambda *a: None) if quiet else print
+    labels = dict(labels or {})                             # {"ko": "앱 모음", ...}: the entry's name in those language files instead of `label` (any text the font of that string can draw; checked)
     new_label = label.encode("ascii") + b"\0"; old_label = b"World Clock\0"
     long_label = len(new_label) > len(old_label)            # longer than "World Clock": only the app-list string is replaced, via lvlang.Lang.set_string
     p = fwd.Package.load(stock); raw = bytearray(check_stock(p)); orig = bytes(raw)
@@ -155,10 +164,16 @@ def build(stock, out, loader, takeover, loader_addr=FREE_START, label="Tennis", 
     # --- language files: the entry's name
     changed = []
     for path in p.paths():
-        chosen = LANG_EN.match(path) or (languages == "all" and ALL_LANG.match(path))
+        own = next((t for lg, t in labels.items() if path.endswith("/language_%s.res" % lg)), None)
+        chosen = LANG_EN.match(path) or (languages == "all" and ALL_LANG.match(path)) or own is not None
         if not chosen: continue
         zbytes = p.raw(path); inner = fwd.unzip_single(zbytes)[1]; new = inner; n = 0
-        if is_wc and not long_label: n = new.count(old_label); new = new.replace(old_label, new_label.ljust(len(old_label), b"\0"))     # World clock and a short label: every "World Clock" of the file, as shipped and verified
+        if own is not None:                                                                                                                # a name of its own in this language: the string of the row, if its font can draw it
+            L = lvlang.Lang(new); assert sl["text_id"] < L.count, "%s has no text %d" % (path, sl["text_id"])
+            missing = label_missing(L, sl["text_id"], own)
+            assert not missing, "the name %r cannot be shown in %s: its font has no %s" % (own, path.rsplit("/", 1)[1], " ".join(missing))
+            new = L.set_string(sl["text_id"], own); n = 1
+        elif is_wc and not long_label: n = new.count(old_label); new = new.replace(old_label, new_label.ljust(len(old_label), b"\0"))     # World clock and a short label: every "World Clock" of the file, as shipped and verified
         else:                                                                                                                              # any other entry, or a long label: only the string of the app-list row
             L = lvlang.Lang(new); assert sl["text_id"] < L.count, "%s has no text %d" % (path, sl["text_id"])
             if LANG_EN.match(path): assert L.string(sl["text_id"]) == sl["name"], "text %d of %s is %r, not %r" % (sl["text_id"], path, L.string(sl["text_id"]), sl["name"])
