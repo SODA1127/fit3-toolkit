@@ -22,7 +22,8 @@ KINDS = {"tennis": ((46, 128, 222), (30, 93, 182)),     # court blue
          "mars": ((214, 96, 52), (150, 52, 30)),        # rust red
          "memo": ((250, 204, 64), (230, 156, 24)),      # note yellow
          "merge": ((40, 176, 186), (20, 120, 150)),     # teal
-         "chat": ((96, 140, 255), (52, 88, 214))}       # blue
+         "chat": ((96, 140, 255), (52, 88, 214)),       # blue
+         "agent": ((255, 150, 90), (214, 92, 40))}       # blue
 WHITE = (255, 255, 255)
 
 
@@ -88,7 +89,14 @@ def _glyph_chat(x, y, rgb):
     return np.where(dots[..., None], np.array(KINDS["chat"][1], float), rgb)
 
 
-GLYPHS = {"chat": _glyph_chat, "merge": _glyph_merge, "memo": _glyph_memo, "mars": _glyph_mars, "tennis": _glyph_tennis, "hub": _glyph_hub, "counter": _glyph_counter, "dice": _glyph_dice}
+def _glyph_agent(x, y, rgb):
+    head = _rr(x, y, 32, 35, 15.0, 12.0, 5.0); stalk = (abs(x - 32) <= 1.6) & (y >= 15) & (y <= 23); knob = (x - 32) ** 2 + (y - 14) ** 2 <= 3.4 ** 2
+    rgb = np.where((head | stalk | knob)[..., None], np.array(WHITE, float), rgb)              # a robot's head with an antenna
+    eyes = ((x - 26) ** 2 + (y - 34) ** 2 <= 3.2 ** 2) | ((x - 38) ** 2 + (y - 34) ** 2 <= 3.2 ** 2)
+    return np.where(eyes[..., None], np.array(KINDS["agent"][1], float), rgb)
+
+
+GLYPHS = {"agent": _glyph_agent, "chat": _glyph_chat, "merge": _glyph_merge, "memo": _glyph_memo, "mars": _glyph_mars, "tennis": _glyph_tennis, "hub": _glyph_hub, "counter": _glyph_counter, "dice": _glyph_dice}
 
 
 def draw(kind="tennis", size=SIZE):

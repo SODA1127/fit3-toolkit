@@ -11,6 +11,8 @@ import struct
 
 IN_MAGIC, OUT_MAGIC = 0x31494843, 0x314F4843
 IN_PATH, OUT_PATH = "/user/chatin.bin", "/user/chatout.bin"
+AGENT_IN, AGENT_OUT = "/user/agentin.bin", "/user/agentout.bin"          # the Agent app (src/watch/apps/agent.c): the same formats
+PATHS = {"chat": (IN_PATH, OUT_PATH), "agent": (AGENT_IN, AGENT_OUT)}
 LIMIT = 12000                                     # well under the watch's CH_IN_MAX (16384): the app keeps the file in RAM
 MAX_ROOMS, MAX_MSGS, MAX_TEXT, MAX_TITLE, MAX_SENDER = 12, 15, 300, 60, 30
 WHO = {"them": 0, "me": 1, "failed": 2}

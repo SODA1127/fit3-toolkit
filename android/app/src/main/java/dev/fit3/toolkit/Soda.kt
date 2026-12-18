@@ -170,7 +170,7 @@ object Soda {
     @Synchronized fun json(): List<JSONObject> {
         val cal = Calendar.getInstance()
         return rooms.values.map { r ->
-            JSONObject().put("key", Chat.key(PREFIX + r.id)).put("title", "🤖 " + r.title).put("group", false).put("can_reply", true).put("self", false).put("unread", if (r.ask != null) 1 else 0)
+            JSONObject().put("key", Chat.key(PREFIX + r.id)).put("title", r.title).put("group", false).put("can_reply", true).put("self", false).put("unread", if (r.ask != null) 1 else 0)
                 .put("messages", JSONArray().apply { r.msgs.forEach { m -> cal.timeInMillis = m.time
                     put(JSONObject().put("who", m.who).put("sender", m.sender).put("text", m.text).put("minute", cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE))) } })
                 .put("updated", r.updated)

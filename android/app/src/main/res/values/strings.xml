@@ -263,7 +263,7 @@
     <string name="chat_clear_title">Clear the chats?</string>
     <string name="chat_clear_body">The rooms and messages kept on this phone are deleted, and the watch gets an empty list.</string>
     <string name="soda_title">Agent console (optional)</string>
-    <string name="soda_body">The Claude Code sessions of a SODA web console become rooms of the watch\'s Chat app. The watch shows the end of each answer; what you type there is sent to the session, and y / n answers an open permission ask. The password and the TOTP key are kept on this phone, so the phone passes the console\'s step-up by itself.</string>
+    <string name="soda_body">The Claude Code sessions of a SODA web console become rooms of the watch\'s Agent app (agent.f3x), apart from the chats. The watch shows the end of each answer; what you type there is sent to the session, and y / n answers an open permission ask. The password and the TOTP key are kept on this phone, so the phone passes the console\'s step-up by itself.</string>
     <string name="soda_switch">Show agent sessions</string>
     <string name="soda_url">Console address (https://…)</string>
     <string name="soda_password">Password</string>

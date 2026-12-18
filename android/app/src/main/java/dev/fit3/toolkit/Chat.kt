@@ -120,7 +120,6 @@ object Chat {
                     put(JSONObject().put("who", m.who).put("sender", m.sender).put("text", m.text).put("minute", cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE))) } })
                 .put("updated", r.updated))
         }
-        all.addAll(Soda.json())                                                 // the agent console's sessions, when it is set up
         return JSONArray(all.sortedByDescending { it.getLong("updated") }).toString()
     }
 
@@ -169,47 +168,68 @@ object ChatSync {
     private val thread = HandlerThread("chat-sync").apply { start() }
     private val h = Handler(thread.looper)
     private var dirty = false
+    private var agentDirty = false
     private var activeUntil = 0L
     private const val DEBOUNCE = 1500L
     private const val FAST = 15_000L
     private const val SLOW = 300_000L
     private const val ACTIVE = 300_000L
 
-    fun kick(ctx: Context, write: Boolean) {
+    fun kick(ctx: Context, write: Boolean, agent: Boolean = false) {
         val app = ctx.applicationContext
-        h.post { if (write) dirty = true; activeUntil = System.currentTimeMillis() + ACTIVE; h.removeCallbacksAndMessages(null); h.postDelayed({ run(app) }, DEBOUNCE) }
+        h.post { if (write) dirty = true; if (agent) agentDirty = true; activeUntil = System.currentTimeMillis() + ACTIVE; h.removeCallbacksAndMessages(null); h.postDelayed({ run(app) }, DEBOUNCE) }
     }
 
     private fun schedule(ctx: Context) {
         h.removeCallbacksAndMessages(null)
-        if (Chat.enabled(ctx)) h.postDelayed({ run(ctx) }, if (System.currentTimeMillis() < activeUntil) FAST else SLOW)
+        if (Chat.enabled(ctx) || Soda.enabled(ctx)) h.postDelayed({ run(ctx) }, if (System.currentTimeMillis() < activeUntil) FAST else SLOW)
     }
 
     private fun run(ctx: Context) {
         try {
             val p = ctx.getSharedPreferences("fit3", Context.MODE_PRIVATE); val addr = p.getString("addr", "") ?: ""
-            if (!Chat.enabled(ctx) || !ADDR_RE.matches(addr)) return
+            if (!(Chat.enabled(ctx) || Soda.enabled(ctx) || agentDirty) || !ADDR_RE.matches(addr)) return
             if (Ops.busy.value) return                                   // an install or a flash has the watch: try again later
             val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager; val adapter = BtAdapter(bm.adapter ?: return)
             if (!Python.isStarted()) Python.start(AndroidPlatform(ctx))
             val py = Python.getInstance().getModule("f3_android")
-            if (Soda.refresh(ctx)) { dirty = true; activeUntil = System.currentTimeMillis() + ACTIVE }     // the agent's sessions moved: write, and keep looking often
-            synchronized(Ops.bluetooth) { if (!Ops.busy.value) sync(ctx, p, addr, adapter, py) }
+            val agent = Soda.enabled(ctx)
+            if (Soda.refresh(ctx)) { agentDirty = true; activeUntil = System.currentTimeMillis() + ACTIVE }     // the agent's sessions moved: write, and keep looking often
+            synchronized(Ops.bluetooth) {
+                if (Ops.busy.value) return@synchronized
+                val w = dirty; dirty = false
+                if (Chat.enabled(ctx) && !sync(ctx, p, addr, adapter, py, "chat", w, { Chat.json(ctx) }) { k, t -> Chat.reply(ctx, k, t) }) dirty = dirty || w
+                if (agent || agentDirty) {                                        // the Agent app's own files; once more after the console was turned off, for an empty list
+                    Thread.sleep(2200)                                               // the pause the watch needs between two sessions
+                    val aw = agentDirty; agentDirty = false
+                    if (!sync(ctx, p, addr, adapter, py, "agent", aw, { JSONArray(Soda.json()).toString() }) { k, t -> Soda.reply(ctx, k, t) }) agentDirty = agentDirty || aw
+                }
+            }
         } catch (e: Exception) {
             Chat.status.value = "error " + (e.message?.lineSequence()?.firstOrNull()?.take(200) ?: e.javaClass.simpleName)
         } finally { schedule(ctx) }
     }
 
-    private fun sync(ctx: Context, p: android.content.SharedPreferences, addr: String, adapter: BtAdapter, py: com.chaquo.python.PyObject) {
-            var ack = p.getLong("chat_ack", 0); var write = dirty
-            repeat(2) {                                                  // a second round writes the rooms with our sent replies and the new ack
-                val seq = p.getLong("chat_seq", 0) + (if (write) 1 else 0)
-                val out = JSONArray(py.callAttr("chat_sync", addr, adapter, Chat.json(ctx), seq, ack, write).toString())
-                if (write) { p.edit().putLong("chat_seq", seq).apply(); dirty = false }
-                if (out.length() == 0) { Chat.status.value = "ok " + System.currentTimeMillis(); return }
-                for (i in 0 until out.length()) { val e = out.getJSONArray(i); e.getLong(1).let { k -> if (Soda.owns(k)) Soda.reply(ctx, k, e.getString(2)) else Chat.reply(ctx, k, e.getString(2)) }; ack = maxOf(ack, e.getLong(0)) }
-                p.edit().putLong("chat_ack", ack).apply(); write = true; activeUntil = System.currentTimeMillis() + ACTIVE
+    /** one app's two files: writes its rooms (when `write`), reads its replies and hands them to `reply`. The app's seq and ack are kept apart (chat_seq, agent_seq, ...). False when it failed */
+    private fun sync(ctx: Context, p: android.content.SharedPreferences, addr: String, adapter: BtAdapter, py: com.chaquo.python.PyObject, app: String, write0: Boolean,
+                     rooms: () -> String, reply: (Long, String) -> Unit): Boolean {
+        return try {
+            var ack = p.getLong("${app}_ack", 0); var write = write0
+            for (round in 0..1) {                                        // a second round writes the rooms with our sent replies and the new ack
+                val seq = p.getLong("${app}_seq", 0) + (if (write) 1 else 0)
+                val out = JSONArray(py.callAttr("chat_sync", addr, adapter, rooms(), seq, ack, write, app).toString())
+                if (write) p.edit().putLong("${app}_seq", seq).apply()
+                if (out.length() == 0) break
+                for (i in 0 until out.length()) { val e = out.getJSONArray(i); reply(e.getLong(1), e.getString(2)); ack = maxOf(ack, e.getLong(0)) }
+                p.edit().putLong("${app}_ack", ack).apply(); write = true; activeUntil = System.currentTimeMillis() + ACTIVE
+                Thread.sleep(2200)
             }
-            Chat.status.value = "ok " + System.currentTimeMillis()
+            if (app == "chat") Chat.status.value = "ok " + System.currentTimeMillis()
+            true
+        } catch (e: Exception) {
+            val msg = "error " + (e.message?.lineSequence()?.firstOrNull()?.take(200) ?: e.javaClass.simpleName)
+            if (app == "chat") Chat.status.value = msg else Soda.status = msg
+            false
+        }
     }
 }

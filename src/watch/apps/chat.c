@@ -14,9 +14,13 @@
 #include "kbcore.h"
 #include "chat.h"
 
+#ifndef CHAT_IN                                                 /* another app can use these screens on files of its own (apps/agent.c) */
 #define CHAT_IN "/user/chatin.bin"
 #define CHAT_OUT "/user/chatout.bin"
 #define CHAT_KB "/user/chat.kb"
+#define CHAT_TITLE "Chats"
+#define CHAT_HINT "Turn on Chat sync in the phone app"
+#endif
 #define CHAT_IN_CAP 12288u                                       /* the phone keeps the file under 12000 bytes */
 #define CHAT_MAX 200                                             /* bytes of one reply */
 #define CHAT_POLL 2000
@@ -82,10 +86,10 @@ static void chat_reply_cb(lv_event_t *e);
 
 static void chat_list(Chat *s) {
     lv_obj_clean(s->page); fill8(s->row, 0, sizeof s->row); s->cur = -1;
-    lv_label_set_text(s->title, "Chats"); set_text_font(s->title, FT_SMALL); s->t_title[0] = 0;
+    lv_label_set_text(s->title, CHAT_TITLE); set_text_font(s->title, FT_SMALL); s->t_title[0] = 0;
     if (s->rooms <= 0) {
         mk_text(s->page, 0, 90, SCREEN_W, FT_SMALL, C_WHITE, ALIGN_CENTER, s->rooms < 0 ? "No chats yet" : "No rooms");
-        mk_text(s->page, 10, 130, SCREEN_W - 20, FT_SMALL, C_MUTED, ALIGN_CENTER, "Turn on Chat sync in the phone app");
+        mk_text(s->page, 10, 130, SCREEN_W - 20, FT_SMALL, C_MUTED, ALIGN_CENTER, CHAT_HINT);
         return;
     }
     i32 lh = kb_lh(s->lf), rh = 2 * lh + 22, y = 0;
@@ -222,4 +226,6 @@ static int chat_back(void *st) {
     return 0;
 }
 static void chat_destroy(void *st) { Chat *s = (Chat *)st; if (s->timer) lv_timer_del(s->timer); s->timer = 0; app_free(s->in); app_free(s); }
+#ifndef CHAT_NO_EXPORT
 APP_EXPORT(chat, "Chat", 0, chat_create, chat_back, chat_destroy)
+#endif

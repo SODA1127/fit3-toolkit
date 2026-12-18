@@ -155,7 +155,7 @@ def build_package(stock_path, loader, icon, manifest_json, variant_id, bluetooth
     sha = hashlib.sha256(data).hexdigest(); say("built %d bytes, every checksum and the stock updater checked, sha256 %s" % (len(data), sha)); return sha
 
 
-def chat_sync(addr, adapter, rooms_json, seq, ack, write):
+def chat_sync(addr, adapter, rooms_json, seq, ack, write, app="chat"):
     """the Chat app's files (src/device/chat_sync.py): writes the rooms unless write is False, reads the replies typed on the watch. -> JSON [[id, room key, text], ...]
     No log file: it runs every few seconds while a chat is active, and the messages are private"""
-    return json.dumps(CS.sync(connector(addr, adapter), F.Journal(None, lambda m: None), json.loads(rooms_json), int(seq), int(ack), bool(write)))
+    return json.dumps(CS.sync(connector(addr, adapter), F.Journal(None, lambda m: None), json.loads(rooms_json), int(seq), int(ack), bool(write), app=str(app)))
