@@ -7,7 +7,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
@@ -29,8 +28,8 @@ import java.io.File
  * Documents for the watch's Docs app (src/watch/apps/docs.c): files shared to this app (Markdown, text, PDF) kept as plain text in filesDir/docs/<slot>.txt, at most 8,
  * and written to the watch (src/device/docs_sync.py). Markdown becomes text (docsfile.md_text); a PDF gives its text (Android 15+), a scanned one has none.
  * Images, at most 8 a document, in 16 colours chosen for each (or 16 greys, docs_gray) in filesDir/docs/<slot>_<n>.bin, and when the picture has the detail, the same at twice
- * the size in <slot>_<n>z.bin for the watch's zoom: a Markdown file's web (or data:) images, and pictures of a PDF's pages (all when there are 8 or
- * fewer, else the ones with little text, likely figures). The text marks each with a line "[image n...]", where the watch shows an Image button.
+ * the size in <slot>_<n>z.bin for the watch's zoom: a Markdown file's web (or data:) images, and the images placed in a PDF (src/device/pdfimages.py:
+ * the pictures themselves, not the pages; drawings made of lines are not images and are left out). The text marks each with a line "[image n...]", where the watch shows an Image button.
  */
 object Docs {
     const val MAX = 8
@@ -190,6 +189,43 @@ object Docs {
         }
         return out
     }
+    /** an image from pdfimages.extract as a bitmap: a JPEG decoded (no more pixels than needed), raw samples drawn as pdfimages.to_rgb does */
+    private fun pdfBitmap(e: JSONObject): Bitmap? {
+        val f = e.getString("file"); val w = e.getInt("w"); val h = e.getInt("h")
+        if (e.getString("kind") == "jpeg") {
+            var k = 1; while (w / (k * 2) >= 708 && h / (k * 2) >= 900) k *= 2
+            return BitmapFactory.decodeFile(f, BitmapFactory.Options().apply { inSampleSize = k })
+        }
+        val cs = e.getString("cs"); val bpc = e.getInt("bpc"); val inv = e.getBoolean("invert")
+        val n = when (cs) { "rgb" -> 3; "cmyk" -> 4; else -> 1 }
+        val data = File(f).readBytes(); val alpha = e.getString("alpha").let { if (it.isEmpty()) null else File(it).readBytes() }
+        val pal = e.getString("palette").chunked(2).map { it.toInt(16) }
+        val row = (w * n * bpc + 7) / 8; val mx = if (bpc < 16) (1 shl bpc) - 1 else 65535
+        val px = IntArray(w * h)
+        for (y in 0 until h) {
+            val o = y * row
+            fun s(i: Int): Int = when (bpc) {
+                8 -> data[o + i].toInt() and 255
+                16 -> ((data[o + 2 * i].toInt() and 255) shl 8) or (data[o + 2 * i + 1].toInt() and 255)
+                else -> { val b = i * bpc; ((data[o + (b shr 3)].toInt() and 255) shr (8 - bpc - (b and 7))) and mx }
+            }
+            for (x in 0 until w) {
+                var r: Int; var g: Int; var b: Int
+                if (cs == "indexed") { val k = s(x); if (3 * k + 2 < pal.size) { r = pal[3 * k]; g = pal[3 * k + 1]; b = pal[3 * k + 2] } else { r = 0; g = 0; b = 0 } }
+                else {
+                    val v = IntArray(n) { j -> s(x * n + j) * 255 / mx }
+                    when (cs) {
+                        "rgb" -> { r = v[0]; g = v[1]; b = v[2] }
+                        "cmyk" -> { r = (255 - v[0]) * (255 - v[3]) / 255; g = (255 - v[1]) * (255 - v[3]) / 255; b = (255 - v[2]) * (255 - v[3]) / 255 }
+                        else -> { val q = if (inv) 255 - v[0] else v[0]; r = q; g = q; b = q }
+                    }
+                }
+                if (alpha != null) { val a = alpha[y * w + x].toInt() and 255; r = (r * a + 255 * (255 - a)) / 255; g = (g * a + 255 * (255 - a)) / 255; b = (b * a + 255 * (255 - a)) / 255 }
+                px[y * w + x] = Color.rgb(r, g, b)
+            }
+        }
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+    }
     private fun pdfText(ctx: Context, uri: Uri, fa: PyObject, imgs: MutableList<Pic>, grey: Boolean): String {
         if (Build.VERSION.SDK_INT < 35) throw IllegalArgumentException("reading a PDF's text needs Android 15")
         val tmp = File(ctx.cacheDir, "share.pdf")
@@ -197,19 +233,24 @@ object Docs {
             ctx.contentResolver.openInputStream(uri)?.use { i -> tmp.outputStream().use { i.copyTo(it) } } ?: throw IllegalArgumentException("cannot read the file")
             ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                 PdfRenderer(fd).use { r ->
-                    val n = r.pageCount
-                    val texts = (0 until minOf(n, 400)).map { i -> r.openPage(i).use { p -> p.textContents.joinToString("\n") { it.text }.trim() } }
-                    val pics = (if (texts.size <= MAX) texts.indices.toList() else texts.indices.filter { texts[it].length < 600 }).take(MAX).toSet()   // the pages to picture
+                    val texts = (0 until minOf(r.pageCount, 400)).map { i -> r.openPage(i).use { p -> p.textContents.joinToString("\n") { it.text }.trim() } }
+                    val byPage = HashMap<Int, MutableList<Int>>()                              // page (from 1) -> the numbers of its images
+                    val out = File(ctx.cacheDir, "pdfimg").apply { deleteRecursively(); mkdirs() }
+                    try {
+                        val a = JSONArray(fa.callAttr("pdf_images", tmp.absolutePath, out.absolutePath).toString())
+                        for (k in 0 until a.length()) {
+                            val e = a.getJSONObject(k); if (imgs.size >= MAX) break
+                            val bm = try { pdfBitmap(e) } catch (_: Exception) { null } ?: continue
+                            val pic = encode(fa, bm, grey) ?: continue
+                            imgs.add(pic); byPage.getOrPut(e.getInt("page")) { mutableListOf() }.add(imgs.size)
+                        }
+                    } catch (e: Exception) { android.util.Log.w("Fit3Docs", "pdf images: " + e.javaClass.simpleName) }
+                    finally { out.deleteRecursively() }
                     val sb = StringBuilder()
                     for (i in texts.indices) {
-                        val img = if (i in pics) r.openPage(i).use { p ->
-                            val sc = minOf(708f / p.width, 900f / p.height); val bm = Bitmap.createBitmap(maxOf(1, (p.width * sc).toInt()), maxOf(1, (p.height * sc).toInt()), Bitmap.Config.ARGB_8888)
-                            bm.eraseColor(Color.WHITE); p.render(bm, null, Matrix().apply { setScale(sc, sc) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); encode(fa, bm, grey)
-                        } else null
-                        if (img != null) imgs.add(img)
-                        val t = texts[i]; if (t.isEmpty() && img == null) continue
+                        val t = texts[i]; val ims = byPage[i + 1].orEmpty(); if (t.isEmpty() && ims.isEmpty()) continue
                         if (sb.isNotEmpty()) sb.append("\n\n[p. ${i + 1}]\n") else if (i > 0) sb.append("[p. ${i + 1}]\n")
-                        if (img != null) sb.append("[image ${imgs.size}: p. ${i + 1}]\n")
+                        for (n in ims) sb.append("[image $n: p. ${i + 1}]\n")
                         sb.append(t)
                         if (sb.length > 200_000) break                                         // far more than the watch takes
                     }

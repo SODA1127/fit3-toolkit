@@ -164,6 +164,12 @@ def md_text(md, images_json="[]"):
     return DF.md_text(str(md), json.loads(images_json))
 
 
+def pdf_images(path, outdir):
+    """the images placed in a PDF (src/device/pdfimages.py) -> JSON"""
+    import pdfimages
+    return pdfimages.extract_json(str(path), str(outdir))
+
+
 def md_images(md):
     return json.dumps(DF.md_images(str(md)))
 
