@@ -30,7 +30,7 @@ typedef struct {
     const void *lf; u32 lfont[8];
     u8 idx[DX_IDX_MAX]; u32 idx_n, seq, poll_t; int docs;        /* docs.bin as last read (docs < 0: none or damaged) */
     i32 cur; DxDoc d;                                            /* the open document (-1: the list) */
-    u32 starts[MAXP], np, off, end; int known;                   /* the open page: the starts of the pages before it (back; known: found), its own start and end */
+    u32 starts[MAXP], np, off, end, bpp;                         /* the open page: the starts of the pages seen before it (back), its own start and end; bpp: bytes a page holds */
     DocPos pos[DX_MAX];
     u8 buf[PAGE + 8]; char t_title[TXT_MAX];
 } Docs;
@@ -90,23 +90,34 @@ static u32 docs_cut(const u8 *b, u32 n) {
     while (n && (b[n] & 0xc0) == 0x80) n--;
     return n;
 }
-/* the end of the page at `off`: as much of the next PAGE bytes as label `l` shows in TEXT_H (an estimate from one layout, then smaller until it fits). The text is left in s->buf */
+/* the end of the page at `off`: about s->bpp bytes (what a page holds, measured once when the document opens), made smaller only when the label would not fit TEXT_H.
+ * Each try is a layout of the label, and a layout of Korean text is slow on the watch (each glyph goes through the font chain): one, at most three. The text is left in s->buf */
 static u32 docs_fit(Docs *s, lv_obj_t *l, u32 off, u32 *shown) {
-    u32 got = docs_read_at(s->d.slot, off, s->buf, PAGE + 4), n = got > PAGE ? docs_cut(s->buf, PAGE) : got;
+    u32 want = s->bpp < PAGE ? s->bpp : PAGE, got = docs_read_at(s->d.slot, off, s->buf, want + 4), n = got > want ? docs_cut(s->buf, want) : got;
     for (u32 i = 0; i < got; i++) if (s->buf[i] == '\r' || s->buf[i] == '\t') s->buf[i] = ' ';
+    if (!n && got) n = got > want ? want : got;
     for (int tries = 0; n; tries++) {
         u8 c = s->buf[n]; s->buf[n] = 0; lv_label_set_text(l, (const char *)s->buf); s->buf[n] = c; lv_obj_update_layout(l);
-        i32 h = lv_obj_get_height(l); if (h <= TEXT_H || tries > 8) break;
-        u32 m = (u32)((n * (u32)TEXT_H) / (u32)h); m = m * 19 / 20; if (m >= n) m = n - 1;    /* the share that fits, a little less */
+        i32 h = lv_obj_get_height(l); if (h <= TEXT_H || tries >= 2) break;
+        u32 m = (u32)((n * (u32)TEXT_H) / (u32)h) * 9 / 10; if (m >= n) m = n - 1;
         u32 k = docs_cut(s->buf, m); n = k ? k : m;
     }
-    if (!n && got) n = docs_cut(s->buf, got < 4 ? got : 4) ? docs_cut(s->buf, got < 4 ? got : 4) : got;   /* never stuck */
     *shown = n; return off + n;
+}
+/* what a page holds: a sample of the document's start laid out once, scaled to TEXT_H, a little less */
+static void docs_measure(Docs *s, lv_obj_t *l) {
+    u32 got = docs_read_at(s->d.slot, 0, s->buf, 400), n = got >= 400 ? docs_cut(s->buf, 396) : got;
+    s->bpp = 600; if (n < 40) return;
+    s->buf[n] = 0; lv_label_set_text(l, (const char *)s->buf); lv_obj_update_layout(l);
+    i32 h = lv_obj_get_height(l); if (h <= 0) return;
+    u32 b = (u32)((n * (u32)TEXT_H) / (u32)h) * 9 / 10;
+    s->bpp = b < 120 ? 120 : b > PAGE ? PAGE : b;
 }
 /* the page at `off` of the open document: the text that fits the screen; a tap on the right half turns on, on the left half back */
 static void docs_page(Docs *s) {
     lv_obj_clean(s->page); lv_obj_clear_flag(s->page, FL_SCROLLABLE); lv_obj_scroll_to_y(s->page, 0, 0);
     lv_obj_t *l = mk_text(s->page, 10, 4, SCREEN_W - 20, s->lf, C_WHITE, ALIGN_LEFT, "");
+    if (!s->bpp) docs_measure(s, l);
     u32 n; s->end = docs_fit(s, l, s->off, &n);
     if (!n) lv_label_set_text(l, "(empty)");
     char m[24], *p = putn(m, s->d.size ? (s->end >= s->d.size ? 100 : s->end / (s->d.size / 100 + 1)) : 100, 1); put(p, "%");
@@ -120,20 +131,19 @@ static void docs_page(Docs *s) {
     s->pos[s->d.slot].size = s->d.size; s->pos[s->d.slot].off = s->off; docs_pos_save(s);
 }
 static void docs_open(Docs *s, int i) {
-    dx_doc(s->idx, (u32)i, &s->d); s->cur = i; s->np = 0; s->known = 0;
+    dx_doc(s->idx, (u32)i, &s->d); s->cur = i; s->np = 0; s->bpp = 0;
     char t[80]; u32 n = s->d.tlen > 70 ? 70 : s->d.tlen; while (n < s->d.tlen && n && ((u8)s->d.title[n] & 0xc0) == 0x80) n--;
     mcopy(t, s->d.title, n); t[n] = 0; lv_label_set_text(s->title, t); set_text_font(s->title, s->lf);
-    s->off = docs_pos(s, &s->d); s->known = s->off == 0;         /* opened at a place: the pages before it are found when "<" first needs them */
+    s->off = docs_pos(s, &s->d);
     docs_page(s);
 }
-/* the starts of the pages before `off`, found by fitting each page from the start (once, at the first "<" after opening at a place) */
-static void docs_find_starts(Docs *s) {
-    lv_obj_t *l = mk_text(s->page, 10, 4, SCREEN_W - 20, s->lf, C_WHITE, ALIGN_LEFT, ""); lv_obj_add_flag(l, FL_HIDDEN);
-    u32 o = 0, n; s->np = 0;
-    while (o < s->off) { u32 e = docs_fit(s, l, o, &n); if (e <= o) break; if (s->np < MAXP) s->starts[s->np++] = o; else { for (u32 i = 1; i < MAXP; i++) s->starts[i - 1] = s->starts[i]; s->starts[MAXP - 1] = o; } o = e; }
-    lv_obj_del(l);
-    if (o != s->off) { s->np = 0; s->off = 0; }                   /* the pages fall elsewhere now (another font): from the start */
-    s->known = 1;
+/* the start of a page before `off` when the pages before it were not seen (opened at a place): a page's worth back, at the start of a line when there is one near */
+static u32 docs_back_from(Docs *s, u32 off) {
+    if (off <= s->bpp) return 0;
+    u32 o = off - s->bpp, got = docs_read_at(s->d.slot, o, s->buf, 160);
+    for (u32 i = 0; i < got && o + i < off; i++) if (s->buf[i] == '\n') return o + i + 1;
+    u32 k = 0; while (k < got && (s->buf[k] & 0xc0) == 0x80) k++;
+    return o + k;
 }
 static void docs_open_cb(lv_event_t *e) {
     Docs *s = (Docs *)lv_event_get_user_data(e); lv_obj_t *t = lv_event_get_target(e);
@@ -144,7 +154,7 @@ static void docs_turn_cb(lv_event_t *e) {
     Docs *s = (Docs *)lv_event_get_user_data(e); lv_obj_t *t = lv_event_get_target(e);
     if (lv_event_get_code(e) != EV_CLICKED || s->cur < 0) return;
     if (t == s->next && s->end < s->d.size) { if (s->np < MAXP) s->starts[s->np++] = s->off; else { for (u32 i = 1; i < MAXP; i++) s->starts[i - 1] = s->starts[i]; s->starts[MAXP - 1] = s->off; } s->off = s->end; }
-    else if (t == s->prev && s->off) { if (!s->known) docs_find_starts(s); s->off = s->np ? s->starts[--s->np] : 0; }
+    else if (t == s->prev && s->off) s->off = s->np ? s->starts[--s->np] : docs_back_from(s, s->off);
     else { motor_once(4, 1); return; }                           /* the first or the last page */
     motor_once(1, 1); docs_page(s);
 }
