@@ -32,7 +32,8 @@ typedef struct {
     const void *lf; u32 lfont[8];
     u8 idx[DX_IDX_MAX]; u32 idx_n, seq, poll_t; int docs;        /* docs.bin as last read (docs < 0: none or damaged) */
     i32 cur; DxDoc d;                                            /* the open document (-1: the list) */
-    u32 starts[MAXP], np, off, end, bpp;                         /* the open page: the starts of the pages seen before it (back), its own start and end; bpp: bytes a page holds */
+    u32 starts[MAXP], np, off, end, bpp; i32 lh1;                /* lh1: one line of the text font, measured */
+                            /* the open page: the starts of the pages seen before it (back), its own start and end; bpp: bytes a page holds */
     DocPos pos[DX_MAX];
     u8 buf[PAGE + 8]; char t_title[TXT_MAX];
 } Docs;
@@ -82,7 +83,7 @@ static void docs_list(Docs *s) {
         return;
     }
     /* a card: the title (at most two lines, measured: the Korean font's lines are taller than its nominal height), the kind and size under it, the card as tall as both */
-    lv_obj_t *pr = mk_text(s->page, 0, 0, 226, s->lf, C_WHITE, ALIGN_LEFT, "가A"); lv_obj_update_layout(pr); i32 lh = lv_obj_get_height(pr); lv_obj_del(pr);
+    lv_obj_t *pr = mk_text(s->page, 0, 0, 226, s->lf, C_WHITE, ALIGN_LEFT, "가A"); lv_obj_update_layout(pr); i32 lh = lv_obj_get_height(pr); lv_obj_del(pr); s->lh1 = lh;
     if (lh <= 0) lh = kb_lh(s->lf);
     i32 y = 0;
     for (int i = 0; i < s->docs; i++) {
@@ -93,7 +94,7 @@ static void docs_list(Docs *s) {
         lv_obj_t *l = mk_text(c, 14, 10, 226, s->lf, C_WHITE, ALIGN_LEFT, t); lv_obj_update_layout(l);
         i32 th = lv_obj_get_height(l); if (th <= 0) th = lh;
         if (th > 2 * lh) { lv_label_set_long_mode(l, LONG_DOT); lv_obj_set_size(l, 226, 2 * lh); th = 2 * lh; }
-        char m[40], *p = put(m, d.kind == 2 ? "PDF" : d.kind == 1 ? "Markdown" : "Text"); if (d.nimg) p = put(p, "+img"); p = put(p, "  ");
+        char m[40], *p = put(m, d.kind == 2 ? "PDF" : d.kind == 1 || d.kind == 3 ? "Markdown" : "Text"); if (d.nimg) p = put(p, "+img"); p = put(p, "  ");
         u32 kb = (d.size + 1023) / 1024; p = putn(p, kb ? kb : 1, 1); p = put(p, " kB");
         u32 at = docs_pos(s, &d); if (at) { p = put(p, "  "); p = putn(p, at / (d.size / 100 + 1), 1); p = put(p, "%"); }
         lv_obj_t *ml = mk_text(c, 14, 10 + th + 4, 226, FT_SMALL, C_MUTED, ALIGN_LEFT, m); lv_obj_update_layout(ml);
@@ -132,12 +133,129 @@ static void docs_measure(Docs *s, lv_obj_t *l) {
     u32 b = (u32)((n * (u32)TEXT_H) / (u32)h) * 9 / 10;
     s->bpp = b < 120 ? 120 : b > PAGE ? PAGE : b;
 }
+/* ---- a styled Markdown page (kind 3, src/device/docsfile.py md_blocks): a block of objects per line, as many as fit; a paragraph, quote, code or list line cut at the
+ * bottom goes on at the top of the next page ---- */
+#define C_HEAD 0x6dff                                            /* headings: a light blue */
+#define C_CODE 0xce59                                            /* code: a light grey */
+#define ST_BACK 640                                              /* a line's start is at most 600 bytes back (LINE_MAX) */
+typedef struct { u8 type, depth, mark; char num[8]; u32 hl; } StLine;   /* type: 0 a paragraph, 1..7 the line's first byte, 9 an empty line; hl: the header's bytes */
+static void st_parse(const u8 *b, u32 n, StLine *k) {
+    fill8(k, 0, sizeof *k);
+    if (!n) { k->type = 9; return; }
+    u8 c = b[0]; if (c < 1 || c > 7) return;
+    k->type = c; k->hl = 1;
+    if (c == 1 && n >= 2) { k->depth = (u8)(b[1] - '0'); k->hl = 2; }
+    if (c == 2 && n >= 3) {
+        k->depth = (u8)(b[1] - '0'); k->mark = b[2]; k->hl = 3;
+        if (k->mark == '#') { u32 i = 3, j = 0; while (i < n && b[i] != '.' && j < 5) k->num[j++] = (char)b[i++]; k->num[j++] = '.'; k->num[j] = 0; k->hl = i < n ? i + 1 : n; }
+    }
+    if (k->depth > 9) k->depth = 9;
+}
+static i32 st_h(lv_obj_t *o) { lv_obj_update_layout(o); return lv_obj_get_height(o); }
+static lv_obj_t *st_text(Docs *s, lv_obj_t *p, i32 x, i32 y, i32 w, u16 color, u8 *t, u32 n) {
+    u8 c = t[n]; t[n] = 0; lv_obj_t *l = mk_text(p, x, y, w, s->lf, color, ALIGN_LEFT, (const char *)t); t[n] = c; return l;
+}
+/* the bytes of t (n) that label l shows in `room` px: all, or cut at a space and smaller until they fit (four layouts at most); 0 when even that does not fit */
+static u32 st_fit(lv_obj_t *l, u8 *t, u32 n, i32 room) {
+    for (int tries = 0; n; tries++) {
+        u8 c = t[n]; t[n] = 0; lv_label_set_text(l, (const char *)t); t[n] = c;
+        i32 h = st_h(l); if (h <= room) return n;
+        if (tries >= 3 || room <= 0) return 0;
+        u32 m = (u32)((n * (u32)room) / (u32)h) * 9 / 10; if (m >= n) m = n - 1;
+        u32 k = docs_cut(t, m); n = k ? k : m;
+    }
+    return 0;
+}
+static i32 st_table(Docs *s, lv_obj_t *b, const StLine *k, u8 *t, u32 n) {
+    u32 st[6], ln[6], nc = 0, a = 0;
+    for (u32 i = 0; i <= n && nc < 6; i++) if (i == n || t[i] == 0x1f) { st[nc] = a; ln[nc] = i - a; nc++; a = i + 1; }
+    i32 cw = (SCREEN_W - 20) / (i32)nc, hm = 0;
+    lv_obj_t *bg = k->type == 6 ? mk_box(b, 10, 0, SCREEN_W - 20, 10, 0, C_CARD) : 0;
+    for (u32 c = 0; c < nc; c++) { i32 h = st_h(st_text(s, b, 10 + (i32)c * cw + 4, 3, cw - 8, k->type == 6 ? C_HEAD : C_WHITE, t + st[c], ln[c])); if (h > hm) hm = h; }
+    i32 h = hm + 7;
+    if (bg) lv_obj_set_size(bg, SCREEN_W - 20, h - 1);
+    mk_box(b, 10, h - 1, SCREEN_W - 20, 1, 0, C_LINE);
+    for (u32 c = 1; c < nc; c++) mk_box(b, 10 + (i32)c * cw, 0, 1, h, 0, C_LINE);
+    return h;
+}
+/* line k (its text t, n bytes after the header) as a block of its own at y, in `room` px: its height, *used the bytes of t shown (n when all);
+ * -1 when it does not fit (nothing left drawn), unless `force` (the page's first block): then it is drawn whole, cut off by the page */
+static i32 st_block(Docs *s, const StLine *k, u8 *t, u32 n, i32 y, i32 room, int cont, int first, int force, u32 *used) {
+    lv_obj_t *b = mk_box(s->page, 0, y, SCREEN_W, 10, 0, C_BLACK); set_bg_opa(b, 0); *used = n;
+    if (k->type == 5) { mk_box(b, 10, 6, SCREEN_W - 20, 2, 0, C_LINE); if (14 > room && !force) { lv_obj_del(b); return -1; } lv_obj_set_size(b, SCREEN_W, 14); return 14; }
+    if (k->type == 6 || k->type == 7) {
+        i32 h = st_table(s, b, k, t, n);
+        if (h > room && !force) { lv_obj_del(b); return -1; }
+        if (h > room) h = room;
+        lv_obj_set_size(b, SCREEN_W, h); return h;
+    }
+    i32 lx = 10, lw = SCREEN_W - 20, ly = 0, pad = 0, extra = 0; u16 col = C_WHITE; int split = 1; lv_obj_t *bg = 0;
+    if (k->type == 1) { ly = first ? 0 : 8; col = C_HEAD; split = 0; extra = k->depth <= 2 ? 6 : 2; }
+    else if (k->type == 2) { lx = 10 + k->depth * 16 + (k->mark == '#' ? 26 : 18); lw = SCREEN_W - 10 - lx; }
+    else if (k->type == 3) { lx = 22; lw = SCREEN_W - 32; col = C_MUTED; }
+    else if (k->type == 4) { lx = 14; lw = SCREEN_W - 28; col = C_CODE; ly = 2; pad = 4; bg = mk_box(b, 6, 0, SCREEN_W - 12, 10, 0, C_CARD); }
+    else if (n >= 7 && memeq8(t, "[image ", 7)) col = C_DOC;
+    lv_obj_t *l = st_text(s, b, lx, ly, lw, col, t, n);
+    i32 lh = st_h(l);
+    if (ly + lh + pad + extra > room) {
+        u32 m = split ? st_fit(l, t, n, room - ly - pad - extra) : 0;
+        if (!m) {
+            if (!force) { lv_obj_del(b); return -1; }
+            st_fit(l, t, n, 1 << 20); m = n;
+        }
+        *used = m; lh = st_h(l);
+    }
+    i32 h = ly + lh + pad + extra;
+    if (k->type == 1 && k->depth <= 2) mk_box(b, 10, ly + lh + 2, SCREEN_W - 20, 2, 0, C_LINE);
+    if (k->type == 2 && !cont && k->mark != ' ') {
+        i32 x = 10 + k->depth * 16, mid = s->lh1 / 2;
+        if (k->mark == '-') mk_box(b, x + 4, mid - 3, 6, 6, 3, C_WHITE);
+        else if (k->mark == 'x' || k->mark == 'o') { mk_box(b, x, mid - 7, 14, 14, 3, C_MUTED); mk_box(b, x + 2, mid - 5, 10, 10, 2, k->mark == 'x' ? C_HEAD : C_BLACK); }
+        else if (k->mark == '#') mk_text(b, x, 0, 26, s->lf, C_MUTED, ALIGN_LEFT, k->num);
+    }
+    if (k->type == 3) mk_box(b, 10, 0, 3, h, 0, C_LINE);
+    if (bg) lv_obj_set_size(bg, SCREEN_W - 12, h);
+    if (h > room) h = room;
+    lv_obj_set_size(b, SCREEN_W, h); return h;
+}
+/* the styled page at s->off -> its end. A page that starts inside a line takes the line's kind from its start (a short read back) and leaves its mark out */
+static u32 docs_styled(Docs *s) {
+    u32 off = s->off; StLine k0; int cont = 0;
+    if (!s->lh1) { lv_obj_t *pr = mk_text(s->page, 0, 0, 226, s->lf, C_WHITE, ALIGN_LEFT, "가A"); s->lh1 = st_h(pr); lv_obj_del(pr); }
+    if (off) {
+        u32 back = off < ST_BACK ? off : ST_BACK, got = docs_read_at(s->d.slot, off - back, s->buf, back);
+        if (got == back && s->buf[back - 1] != '\n') {
+            u32 i = back; while (i && s->buf[i - 1] != '\n') i--;
+            if (i || off == back) { st_parse(s->buf + i, back - i, &k0); cont = 1; }
+        }
+    }
+    u32 got = docs_read_at(s->d.slot, off, s->buf, PAGE), pos = 0; i32 y = 0; int first = 1;
+    while (pos < got && y < TEXT_H) {
+        u32 e = pos; while (e < got && s->buf[e] != '\n') e++;
+        if (e == got && off + e < s->d.size && !first) break;       /* a line not all read: it starts the next page */
+        StLine L; u32 hl = 0; int c = cont; cont = 0;
+        if (c) L = k0; else { st_parse(s->buf + pos, e - pos, &L); hl = L.hl; }
+        if (L.type == 9) { if (!first) y += 8; pos = e + 1; continue; }
+        if (L.type == 1 && !first && y > TEXT_H * 2 / 3) break;    /* a heading does not end a page */
+        if (hl > e - pos) hl = e - pos;
+        u32 used, n = e - pos - hl;
+        i32 h = st_block(s, &L, s->buf + pos + hl, n, y, TEXT_H - y, c, first, first, &used);
+        if (h < 0) break;
+        y += h; first = 0;
+        if (used < n) { pos += hl + used; while (pos < got && s->buf[pos] == ' ') pos++; break; }   /* goes on at the top of the next page */
+        pos = e + 1;
+    }
+    if (pos > got) pos = got;
+    return off + pos;
+}
 /* the page at `off` of the open document: the text that fits the screen; a tap on the right half turns on, on the left half back */
 static void docs_page(Docs *s) {
     lv_obj_clean(s->page); lv_obj_clear_flag(s->page, FL_SCROLLABLE); lv_obj_scroll_to_y(s->page, 0, 0);
     lv_obj_t *l = mk_text(s->page, 10, 4, SCREEN_W - 20, s->lf, C_WHITE, ALIGN_LEFT, "");
     if (!s->bpp) docs_measure(s, l);
-    u32 n; s->end = docs_fit(s, l, s->off, &n);
+    u32 n;
+    if (s->d.kind == 3) { lv_label_set_text(l, ""); s->end = docs_styled(s); n = s->end - s->off; docs_read_at(s->d.slot, s->off, s->buf, n); }   /* the bytes again: for the image marks */
+    else s->end = docs_fit(s, l, s->off, &n);
     if (!n) lv_label_set_text(l, "(empty)");
     char m[24], *p = putn(m, s->d.size ? (s->end >= s->d.size ? 100 : s->end / (s->d.size / 100 + 1)) : 100, 1); put(p, "%");
     i32 y = TEXT_H + 12;
@@ -164,7 +282,7 @@ static void docs_open(Docs *s, int i) {
 static u32 docs_back_from(Docs *s, u32 off) {
     if (off <= s->bpp) return 0;
     u32 o = off - s->bpp, got = docs_read_at(s->d.slot, o, s->buf, 160);
-    for (u32 i = 0; i < got && o + i < off; i++) if (s->buf[i] == '\n') return o + i + 1;
+    for (u32 i = 0; i < got && o + i + 1 < off; i++) if (s->buf[i] == '\n') return o + i + 1;    /* not the line break just before off: that page would be empty */
     u32 k = 0; while (k < got && (s->buf[k] & 0xc0) == 0x80) k++;
     return o + k;
 }

@@ -41,4 +41,13 @@ ok("img_pack: 16 colours as B, G, R, A, two pixels a byte, an odd row padded", p
 zp = os.path.join(wd, "z1"); open(zp, "wb").write(D.img_pack(4, 4, pal, bytes(16), zoom=True))
 w = Watch(); S.sync(w.connect, j, [dict(c, zooms=[zp])], 12, [5], pause=lambda s: None)
 ok("a zoom image goes to dz<slot>_<n>.bin after its image", w.fs.get("/user/dz5_1.bin", b"")[:4] == b"DIM1" and w.fs.get("/user/di5_1.bin") == im, sorted(w.paths))
+md = "# 제목 **굵게**\n\n첫 줄\n이어지는 줄 `코드`\n\n- 하나\n  - 둘\n1. 셋\n- [x] 끝남\n- [ ] 남음\n\n> 인용 *기울임*\n\n```\nx = 1\n\n  y\n```\n---\n| 이름 | 값 |\n|---|---|\n| a | 1 |\n\n앞 ![그림](https://x/a.png) 뒤\n"
+b = D.md_blocks(md, ["https://x/a.png"]).split("\n")
+want = ["\x011제목 굵게", "", "첫 줄 이어지는 줄 코드", "", "\x020-하나", "\x021-둘", "\x020#1.셋", "\x020x끝남", "\x020o남음", "", "\x03인용 기울임", "",
+        "\x04x = 1", "\x04", "\x04  y", "", "\x05", "\x06이름\x1f값", "\x07a\x1f1", "", "앞", "[image 1: 그림]", "뒤", ""]
+ok("md_blocks: a line per block with its kind, inline marks out, an image on its own line", b == want, [x for x in b])
+long = D.md_blocks("- " + "가나다 " * 300).split("\n")[:-1]
+ok("md_blocks: no line over LINE_MAX bytes; a long item goes on without a mark", all(len(x.encode()) <= D.LINE_MAX for x in long) and long[0].startswith("\x020-") and all(x.startswith("\x020 ") for x in long[1:]) and len(long) > 1,
+   [len(x.encode()) for x in long])
+ok("the kind mdx is 3 in the index", D.decode_index(D.encode_index([{"slot": 0, "kind": "mdx", "size": 1, "title": "t"}], 1))["docs"][0]["kind"] == 3)
 print("%d/%d passed" % (sum(res), len(res))); sys.exit(0 if all(res) else 1)

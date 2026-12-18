@@ -170,6 +170,11 @@ def pdf_images(path, outdir):
     return pdfimages.extract_json(str(path), str(outdir))
 
 
+def md_blocks(md, images_json="[]"):
+    """Markdown as the styled lines the watch draws (docsfile.md_blocks)"""
+    return DF.md_blocks(str(md), json.loads(images_json))
+
+
 def md_images(md):
     return json.dumps(DF.md_images(str(md)))
 

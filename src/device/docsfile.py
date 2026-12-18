@@ -18,7 +18,7 @@ INDEX = "/user/docs.bin"
 MAX_DOCS, MAX_TITLE, MAX_DOC = 8, 60, 64 * 1024
 MAX_IMAGES, IMG_W, IMG_H = 8, 236, 300                  # 236 x 300 at 4 bits: 35 kB, the most the watch is asked to hold at once
 ZOOM_W, ZOOM_H = 2 * IMG_W, 2 * IMG_H
-KINDS = {"text": 0, "md": 1, "pdf": 2}
+KINDS = {"text": 0, "md": 1, "pdf": 2, "mdx": 3}                # mdx: md_blocks
 CUT_NOTE = "\n\n[... the rest did not fit on the watch]"
 
 
@@ -108,6 +108,79 @@ def decode_index(data):
 
 
 _IMG = re.compile(r"!\[([^\]]*)\]\(\s*<?([^)\s>]*)>?(?:\s+[\"'][^)]*)?\)")
+
+
+# md_blocks: Markdown as lines the watch draws with their style (kind "mdx" in the index, 3). A line's first bytes say what it is; the rest is its text, the inline marks
+# taken out (the watch has one font):
+#   "\x01" level ("1".."6") text   a heading               "\x02" depth ("0".."9") mark text   a list item: mark "-" a bullet, "x" / "o" a box ticked or not,
+#   "\x03" text   a quote line                                  "#" number "." a numbered item, " " the item's text going on (no mark)
+#   "\x04" text   a line of code (as it is)                  "\x05"   a rule
+#   "\x06" cells  a table's first row, "\x07" cells another row: the cells parted by "\x1f", at most 6 of 120 bytes
+#   text           a paragraph, one line (its source lines joined); an empty line between blocks; "[image n...]" an image's line (the watch's Image button)
+# No line is over LINE_MAX bytes: a longer one goes on in more lines of the same kind, so the watch finds where a line starts in a short read back.
+LINE_MAX = 600
+_CTL = re.compile(r"[\x00-\x1f]")
+
+
+def md_blocks(md, images=()):
+    num = {u: i + 1 for i, u in enumerate(list(images)[:MAX_IMAGES])}
+    inl = lambda t: _inl(t, num).replace("\t", " ")
+    out = []; para = []; fence = False
+
+    def emit(head, text, cont=None, raw=False):
+        """head + text as lines: an image's own line plain, the rest cut at LINE_MAX, every line after the first with `cont`"""
+        cont = head if cont is None else cont; first = True
+        for seg in (text.split("\n") if not raw else [text]):
+            seg = seg.replace("\x00", "")
+            if not raw: seg = seg.strip()
+            if not seg and not raw: continue
+            if not raw and re.match(r"^\[image \d+", seg): out.append(_CTL.sub("", seg)); continue
+            seg = _CTL.sub("", seg) if not raw else _CTL.sub(" ", seg)
+            b = seg.encode()
+            while True:
+                h = (head if first else cont).encode(); room = LINE_MAX - len(h)
+                if len(b) <= room: out.append((h + b).decode()); first = False; break
+                k = b.rfind(b" ", room // 2, room)
+                if k < 0: k = room; 
+                while k and (b[k] & 0xc0) == 0x80: k -= 1
+                out.append((h + b[:k]).decode()); b = b[k:].lstrip(b" ") if not raw else b[k:]; first = False
+
+    def flush():
+        if para: emit("", " ".join(para)); para.clear()
+
+    def blank():
+        flush()
+        if out and out[-1] != "": out.append("")
+
+    lines = md.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    for line in lines:
+        if re.match(r"^\s*(```|~~~)", line): blank(); fence = not fence; (blank() if not fence else None); continue
+        if fence: emit("\x04", line.expandtabs(4).rstrip(), raw=True); continue
+        if not line.strip(): blank(); continue
+        if re.match(r"^\s*([-*_])(\s*\1){2,}\s*$", line): flush(); out.append("\x05"); continue
+        if re.match(r"^\s*\|?\s*:?-{2,}", line) and "|" in line: continue
+        m = re.match(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$", line)
+        if m: blank(); emit("\x01%d" % len(m.group(1)), inl(m.group(2))); continue
+        m = re.match(r"^(\s*)([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?(.*)$", line)
+        if m:
+            flush(); d = min(9, len(m.group(1).expandtabs(4)) // 2)
+            mark = ("x" if m.group(3).strip().lower() == "[x]" else "o") if m.group(3) else ("#%s." % m.group(2)[:-1][:4] if m.group(2)[0].isdigit() else "-")
+            emit("\x02%d%s" % (d, mark), inl(m.group(4)) or " ", "\x02%d " % d); continue
+        m = re.match(r"^\s*>\s?(.*)$", line)
+        if m:
+            flush(); t = inl(re.sub(r"^(>\s?)+", "", m.group(1)))
+            if t.strip(): emit("\x03", t)
+            else: out.append("\x03")
+            continue
+        if "|" in line and line.strip().startswith("|"):
+            flush(); cells = [_CTL.sub("", inl(c.strip()).replace("\x00", " ").replace("\n", " ")).strip().encode()[:120].decode("utf-8", "ignore") for c in line.strip().strip("|").split("|")][:6]
+            head = "\x07" if out and out[-1][:1] in ("\x06", "\x07") else "\x06"
+            out.append(head + "\x1f".join(cells)); continue
+        para.append(inl(line.strip()))
+    flush()
+    while out and out[-1] == "": out.pop()
+    while out and out[0] == "": out.pop(0)
+    return "\n".join(out) + "\n"
 
 
 def md_images(md):

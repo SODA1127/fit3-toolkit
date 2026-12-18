@@ -109,6 +109,50 @@ def main():
     r.gesture(2); lay(); r.click(r.children(page())[1]); lay(); pill = [c for c in r.children(page()) if r.alltext(c) == ["Image 1"]]
     r.calls.clear(); r.click(pill[0]); lay(); ok("an image that never arrived says so and buzzes", r.alltext(r.children(root)[-1]) == ["No image"] and ("motor", 4, 1) in r.calls, r.alltext(r.children(root)[-1]))
     r.gesture(2); lay()
+    # a styled Markdown document (kind 3): a block per line, with its marks; paging through shows every text once
+    smd = ("# 회의 메모\n\n오늘 정한 것들입니다.\n\n- 첫째 일\n  - 세부 사항\n1. 번호 항목\n- [x] 끝난 일\n- [ ] 남은 일\n\n> 인용한 말\n\n```\ncode line\n```\n\n---\n\n"
+           "| 이름 | 값 |\n|---|---|\n| 가 | 1 |\n\n## 긴 글\n\n" + "\n\n".join("%d번 문단: " % i + "워치에서 읽는 꾸민 글입니다. " * 8 for i in range(12)))
+    sx = D.fit(D.md_blocks(smd)); r.files["/user/doc4.txt"] = sx
+    r.gesture(2); lay()
+    r.files[D.INDEX] = D.encode_index([{"slot": 4, "kind": "mdx", "size": len(sx), "title": "꾸민 문서"}], 3); poll()
+    ok("a styled one is listed as Markdown", r.alltext(r.children(page())[0]) == ["꾸민 문서", "Markdown  %d kB" % ((len(sx) + 1023) // 1024)], r.alltext(r.children(page())[0]))
+    r.click(r.children(page())[0]); lay()
+    blocks = lambda: [c for c in r.children(page())[1:] if r.children(c) and r.alltext(c)[:1] != ["Image 1"]]
+    seen = []; pages = 0
+    while pages < 40:
+        seen += [(r.alltext(b), len(r.children(b)), [e.u32(c_ + 0x14) for c_ in r.children(b)]) for b in blocks()]
+        b0 = [x[0] for x in seen]; r.calls.clear(); turn(1); pages += 1
+        if ("motor", 4, 1) in r.calls: break
+    find = lambda t: next((x for x in seen if t in x[0]), None)
+    hd = find("회의 메모"); ok("a heading: its text and a rule under it", hd and hd[1] == 2, hd and hd[:2])
+    b1, b2 = find("첫째 일"), find("세부 사항")
+    ok("list items with a bullet, the nested one further in", b1 and b2 and b1[1] == 2 and b2[1] == 2 and b2[2][1] > b1[2][1], (b1 and b1[:2], b2 and b2[:2]))
+    nb = find("번호 항목"); ok("a numbered item shows its number", nb and nb[0] == ["번호 항목", "1."], nb and nb[:2])
+    cb, co = find("끝난 일"), find("남은 일"); ok("ticked and open boxes: two boxes each", cb and co and cb[1] == 3 and co[1] == 3)
+    q = find("인용한 말"); c = find("code line"); ok("a quote with its bar, code on its own background", q and c and q[1] == 2 and c[1] == 2)
+    tb = find("이름"); tr = find("가"); ok("a table: the cells of each row", tb and tr and tb[0] == ["이름", "값"] and tr[0] == ["가", "1"], (tb and tb[0], tr and tr[0]))
+    ok("a rule: a line, no text", any(x[0] == [] and x[1] == 1 for x in seen))
+    import re as _re
+    want = []
+    for ln in sx.decode().split("\n"):
+        if not ln: continue
+        c0 = ln[0]
+        if c0 == "\x01": want.append(ln[2:])
+        elif c0 == "\x02":
+            m = ln[3:]
+            if ln[2] == "#": num, m = m.split(".", 1); want += [m, num + "."]
+            else: want.append(m)
+        elif c0 in "\x03\x04": want.append(ln[1:])
+        elif c0 in "\x06\x07": want += ln[1:].split("\x1f")
+        elif c0 == "\x05": pass
+        else: want.append(ln)
+    flat = lambda xs: _re.sub(r"\s", "", "".join(xs))
+    got = flat(t for x in seen for t in x[0])
+    ok("paging to the end shows every text once, in order (a paragraph cut at a page's end goes on at the next one's top)", got == flat(want) and pages > 2, (pages, len(got), len(flat(want))))
+    ok("... the last at 100%", "100%" in r.alltext(page()))
+    hold(0); ok("a long press back to the first page", find("회의 메모") and r.alltext(blocks()[0]) == ["회의 메모"], r.alltext(blocks()[0]))
+    hold(1); ok("a long press to the last page: blocks shown, 100%", blocks() and "100%" in r.alltext(page()), r.alltext(page())[-3:])
+    turn(0); ok("... and back from there, a page that starts inside a line shows no mark", blocks() != [], [r.alltext(b) for b in blocks()][:2])
     r.gesture(2); lay(); r.gesture(2); ok("back on the list leaves the app", r.root() is None or r.root() != root)
     print("%d/%d passed" % (sum(res), len(res))); return 0 if all(res) else 1
 

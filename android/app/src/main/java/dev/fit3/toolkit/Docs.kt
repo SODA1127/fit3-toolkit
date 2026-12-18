@@ -26,14 +26,14 @@ import java.io.File
 
 /**
  * Documents for the watch's Docs app (src/watch/apps/docs.c): files shared to this app (Markdown, text, PDF) kept as plain text in filesDir/docs/<slot>.txt, at most 8,
- * and written to the watch (src/device/docs_sync.py). Markdown becomes text (docsfile.md_text); a PDF gives its text (Android 15+), a scanned one has none.
+ * and written to the watch (src/device/docs_sync.py). Markdown becomes styled lines (docsfile.md_blocks, drawn styled by the watch); a PDF gives its text (Android 15+), a scanned one has none.
  * Images, at most 8 a document, in 16 colours chosen for each (or 16 greys, docs_gray) in filesDir/docs/<slot>_<n>.bin, and when the picture has the detail, the same at twice
  * the size in <slot>_<n>z.bin for the watch's zoom: a Markdown file's web (or data:) images, and the images placed in a PDF (src/device/pdfimages.py:
  * the pictures themselves, not the pages; drawings made of lines are not images and are left out). The text marks each with a line "[image n...]", where the watch shows an Image button.
  */
 object Docs {
     const val MAX = 8
-    class Doc(val slot: Int, val kind: String, val title: String, val size: Int, val added: Long, val images: Int = 0)
+    class Doc(val slot: Int, val kind: String, val title: String, val size: Int, val added: Long, val images: Int = 0, val styled: Boolean = false)    // styled: Markdown as md_blocks (the watch draws it styled)
 
     val list = MutableStateFlow<List<Doc>>(emptyList())
     val status = MutableStateFlow("")
@@ -52,11 +52,11 @@ object Docs {
 
     @Synchronized fun load(ctx: Context) {
         if (loaded) return; loaded = true
-        list.value = try { JSONArray(index(ctx).readText()).let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map { Doc(it.getInt("slot"), it.getString("kind"), it.getString("title"), it.getInt("size"), it.getLong("added"), it.optInt("images", 0)) } } } catch (_: Exception) { emptyList() }
+        list.value = try { JSONArray(index(ctx).readText()).let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map { Doc(it.getInt("slot"), it.getString("kind"), it.getString("title"), it.getInt("size"), it.getLong("added"), it.optInt("images", 0), it.optBoolean("styled", false)) } } } catch (_: Exception) { emptyList() }
     }
     @Synchronized private fun save(ctx: Context, docs: List<Doc>) {
         list.value = docs
-        index(ctx).writeText(JSONArray(docs.map { JSONObject().put("slot", it.slot).put("kind", it.kind).put("title", it.title).put("size", it.size).put("added", it.added).put("images", it.images) }).toString())
+        index(ctx).writeText(JSONArray(docs.map { JSONObject().put("slot", it.slot).put("kind", it.kind).put("title", it.title).put("size", it.size).put("added", it.added).put("images", it.images).put("styled", it.styled) }).toString())
     }
 
     /** a shared file as a document: its text kept, newest first; the oldest goes when there are 8. Throws with a reason the user can read */
@@ -79,7 +79,7 @@ object Docs {
                     val got = JSONArray()
                     val urls = JSONArray(fa.callAttr("md_images", s).toString()).let { a -> (0 until a.length()).map { a.getString(it) } }
                     for (u in urls.take(16)) { if (imgs.size >= MAX) break; val b = try { fetch(u) } catch (_: Exception) { null } ?: continue; encode(fa, b, grey)?.let { imgs.add(it); got.put(u) } }
-                    fa.callAttr("md_text", s, got.toString()).toString()
+                    fa.callAttr("md_blocks", s, got.toString()).toString()
                 } else s
             }
         }
@@ -93,7 +93,7 @@ object Docs {
             val slot = (0 until MAX).first { s -> docs.none { it.slot == s } }
             file(ctx, slot).writeBytes(bytes); dropImages(ctx, slot)
             imgs.forEachIndexed { i, b -> image(ctx, slot, i + 1).writeBytes(b.fit); b.zoom?.let { zoom(ctx, slot, i + 1).writeBytes(it) } }
-            save(ctx, listOf(Doc(slot, kind, title, bytes.size, System.currentTimeMillis(), imgs.size)) + docs)
+            save(ctx, listOf(Doc(slot, kind, title, bytes.size, System.currentTimeMillis(), imgs.size, kind == "md")) + docs)
             pending(ctx, slot, true)
         }
         DocsSync.kick(ctx)
@@ -271,7 +271,7 @@ object Docs {
         val left = pendingSlots(ctx) - written
         prefs(ctx).edit().putString("docs_pending", left.joinToString(",")).putString("docs_shown", shown.joinToString(",")).putLong("docs_seq", seq).putBoolean("docs_dirty", false).apply()
     }
-    fun json(ctx: Context): String = JSONArray(list.value.map { JSONObject().put("slot", it.slot).put("kind", it.kind).put("title", it.title).put("size", it.size).put("path", file(ctx, it.slot).absolutePath)
+    fun json(ctx: Context): String = JSONArray(list.value.map { JSONObject().put("slot", it.slot).put("kind", if (it.styled) "mdx" else it.kind).put("title", it.title).put("size", it.size).put("path", file(ctx, it.slot).absolutePath)
         .put("images", JSONArray((1..it.images).map { n -> image(ctx, it.slot, n).absolutePath }))
         .put("zooms", JSONArray((1..it.images).map { n -> zoom(ctx, it.slot, n).let { f -> if (f.exists()) f.absolutePath else "" } })) }).toString()
 }
