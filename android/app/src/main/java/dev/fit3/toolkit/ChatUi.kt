@@ -49,7 +49,7 @@ fun ChatSection(ok: Boolean) {
         }
         Text(line, style = MaterialTheme.typography.bodySmall, color = if (kind == "error") MaterialTheme.colorScheme.error else muted)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton({ ChatSync.kick(ctx, write = true) }, enabled = ok) { Text(stringResource(R.string.chat_sync_now)) }
+            SecondaryButton({ Chat.refresh(ctx) }, enabled = ok) { Text(stringResource(R.string.chat_sync_now)) }
             TextButton({ clearing = true }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.chat_clear)) }
         }
     }

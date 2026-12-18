@@ -49,7 +49,9 @@ object Chat {
     private fun file(ctx: Context) = File(ctx.filesDir, "chat.json")
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("fit3", Context.MODE_PRIVATE)
     fun enabled(ctx: Context) = prefs(ctx).getBoolean("chat_sync", false)
-    fun setEnabled(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("chat_sync", on).apply(); if (on) ChatSync.kick(ctx, write = true) }
+    fun setEnabled(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("chat_sync", on).apply(); if (on) refresh(ctx) }
+    /** reads the notifications in the shade again (when the listener is connected), then syncs */
+    fun refresh(ctx: Context) { ChatListener.instance?.importActive() ?: ChatSync.kick(ctx, write = true) }
 
     @Synchronized fun load(ctx: Context) {
         if (loaded) return; loaded = true
@@ -72,15 +74,18 @@ object Chat {
     @Synchronized fun clear(ctx: Context) { rooms.clear(); actions.clear(); file(ctx).delete(); roomCount.value = 0; ChatSync.kick(ctx, write = true) }
 
     /** a message notification of the messenger: its room, its messages (MessagingStyle), its Reply action. Returns true when something changed */
-    @Synchronized fun posted(ctx: Context, sbn: StatusBarNotification): Boolean {
+    @Synchronized fun posted(ctx: Context, sbn: StatusBarNotification, label: String? = null): Boolean {
         val n = sbn.notification; val tag = sbn.tag ?: return false
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
         val ex = n.extras
         @Suppress("DEPRECATION") val bundles: Array<Parcelable> = ex.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return false
         load(ctx)
-        val title = (ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) ?: ex.getCharSequence(Notification.EXTRA_TITLE))?.toString() ?: return false
+        // the room's name: KakaoTalk puts the sender in the title of a group's notification and no conversation title; the name is the label of the conversation's shortcut
+        val group = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+        val title = label?.takeIf { it.isNotBlank() } ?: ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
+            ?: rooms[tag]?.title?.takeIf { group } ?: ex.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return false
         val r = rooms.getOrPut(tag) { Room(tag, title, false, 0, 0) }
-        r.title = title; r.group = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false); r.unread = ex.getInt("android.conversationUnreadMessageCount", r.unread)
+        r.title = title; r.group = group; r.unread = ex.getInt("android.conversationUnreadMessageCount", r.unread)
         var added = false
         for (p in bundles) {
             val b = p as? Bundle ?: continue
@@ -94,7 +99,7 @@ object Chat {
         }
         r.msgs.sortBy { it.time }; while (r.msgs.size > MAX_MSGS) r.msgs.removeAt(0)
         n.actions?.firstOrNull { a -> a.remoteInputs?.isNotEmpty() == true }?.let { actions[tag] = it }
-        if (added) r.updated = System.currentTimeMillis()
+        if (added) r.updated = maxOf(r.updated, r.msgs.last().time)          // the newest message's own time: rooms read from the shade at once keep their order
         trim(); save(ctx); return true
     }
     /** the notification went away (read on the phone): nothing unread in the room */
@@ -134,11 +139,23 @@ object Chat {
 
 /** the messenger's notifications, while the user allows this app to read them (Settings > Notification access) */
 class ChatListener : NotificationListenerService() {
-    override fun onListenerConnected() { if (Chat.enabled(this)) ChatSync.kick(this, write = true) }
+    override fun onListenerConnected() { instance = this; if (Chat.enabled(this)) importActive() }
+    override fun onListenerDisconnected() { if (instance === this) instance = null }
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName != Chat.PKG || !Chat.enabled(this)) return
-        if (Chat.posted(this, sbn)) ChatSync.kick(this, write = true)
+        if (Chat.posted(this, sbn, label(sbn))) ChatSync.kick(this, write = true)
     }
+    /** the conversation's name from its shortcut (Android 11+); null when there is none */
+    private fun label(sbn: StatusBarNotification): String? = try {
+        if (android.os.Build.VERSION.SDK_INT < 30) null
+        else Ranking().let { rk -> if (currentRanking.getRanking(sbn.key, rk)) rk.conversationShortcutInfo?.let { (it.longLabel ?: it.shortLabel)?.toString() } else null }
+    } catch (_: Exception) { null }
+    /** every message notification already in the shade: the rooms that had messages before the switch was turned on */
+    fun importActive() {
+        try { activeNotifications?.filter { it.packageName == Chat.PKG }?.sortedBy { it.postTime }?.forEach { Chat.posted(this, it, label(it)) } } catch (_: Exception) {}
+        ChatSync.kick(this, write = true)
+    }
+    companion object { @Volatile var instance: ChatListener? = null }
     override fun onNotificationRemoved(sbn: StatusBarNotification) { if (sbn.packageName == Chat.PKG && Chat.enabled(this)) Chat.removed(this, sbn) }
 }
 
