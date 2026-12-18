@@ -3,7 +3,7 @@
 
     local/venv/bin/python -I src/emu/test_docs.py            (needs local/re/main-hubtest.bin, as test_memo.py)
 
-The phone's files are written with src/device/docsfile.py. Checks the empty list, a new index drawing the list, a document opened at its start, the pages after and before,
+The phone's files are written with src/device/docsfile.py. Checks the empty list, a new index drawing the list, a document opened at its start, a page as much as fits, the taps on its halves,
 the place kept in /user/docs.pos and found again, a half-written index ignored, back. The stock reply font is a stand-in, as in test_chat.py."""
 import os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT_ = os.path.dirname(os.path.dirname(HERE)); sys.path[:0] = [HERE, os.path.join(ROOT_, "src", "f3x"), os.path.join(ROOT_, "src", "device")]
@@ -28,8 +28,9 @@ def main():
     def poll(): r.tick += 3100; r.timer_cb(); lay()
     r.click([x for x in r.children(r.list) if r.alltext(x) == ["Docs"]][0]); root = r.root()
     page = lambda: r.children(root)[1]; title = lambda: r.text(r.children(root)[0])
-    pill = lambda t: [c for c in r.children(page()) if r.alltext(c) == [t]]
-    body = lambda: e.cstr(e.u32(r.children(page())[0] + 0x2c), 2048).encode("latin1").decode("utf-8", "replace")      # rig.text reads 512 bytes at most
+    half = lambda k: r.children(page())[k]                                      # 0: the left half (back), 1: the right half (on)
+    turn = lambda k: (r.click(half(k)), lay())
+    body = lambda: e.cstr(e.u32(r.children(page())[2] + 0x2c), 2048).encode("latin1").decode("utf-8", "replace")      # rig.text reads 512 bytes at most
 
     ok("no file from the phone: the list says how to start", r.alltext(page()) == ["No documents", "On the phone: Share a file, then Fit3 Toolkit"], r.alltext(page()))
     t = D.fit(TEXT); md = D.fit(D.md_text("# 회의록\n\n- 첫째\n- 둘째\n"))
@@ -40,17 +41,22 @@ def main():
     cards = r.children(page())
     ok("the list: a card per document with its kind and size", [r.alltext(c) for c in cards] == [["회의록", "Markdown  1 kB"], ["긴 문서", "PDF  %d kB" % ((len(t) + 1023) // 1024)]], [r.alltext(c) for c in cards])
     r.click(cards[1]); lay()
-    ok("a tap opens the document at its start, its title on top", title() == "긴 문서" and body().startswith("1번째 줄") and not pill("<") and pill(">"), (title(), body()[:20]))
-    first = body(); n1 = len(first.encode()); ok("a page is at most 1.2 kB, cut at a line break", n1 <= 1200 and first.endswith("\n"), n1)
-    r.click(pill(">")[0]); lay(); second = body()
-    ok("> shows the next page, from where the first ended", t.decode().startswith(first + second) and pill("<"), second[:20])
-    r.click(pill(">")[0]); lay(); r.click(pill("<")[0]); lay(); ok("< goes back a page", body() == second, body()[:20])
+    ok("a tap opens the document at its start, its title on top", title() == "긴 문서" and body().startswith("1번째 줄"), (title(), body()[:20]))
+    first = body(); n1 = len(first.encode()); ok("a page is what fits the screen: less than the document, cut at a line break or a space", 0 < n1 < len(t) and first[-1:] in ("\n", " "), n1)
+    r.calls.clear(); turn(0); ok("on the first page a tap on the left half only buzzes", body() == first and ("motor", 4, 1) in r.calls, r.calls)
+    turn(1); second = body()
+    ok("a tap on the right half shows the next page, from where the first ended", t.decode().startswith(first + second) and second != first, second[:20])
+    turn(1); turn(0); ok("the left half goes back a page", body() == second, body()[:20])
     pos = r.files.get("/user/docs.pos", b""); ok("the place is kept in /user/docs.pos", len(pos) == 64 and struct.unpack_from("<II", pos, 0) == (len(t), n1), pos[:8])
-    r.gesture(2); lay(); ok("back: the list, with how far it was read", r.alltext(r.children(page())[1])[1].endswith("%") and r.alltext(r.children(page())[1])[1] != "PDF  %d kB" % ((len(t) + 1023) // 1024), r.alltext(r.children(page())[1]))
-    r.click(r.children(page())[1]); lay(); ok("opened again at that page, and < still goes back", body() == second and pill("<"), body()[:20])
-    r.click(pill("<")[0]); lay(); ok("... to the first", body() == first and not pill("<"))
-    while pill(">"): r.click(pill(">")[0]); lay()
-    ok("the last page ends the document at 100%", t.decode().endswith(body()) and "100%" in r.alltext(page()), r.alltext(page())[-1:])
+    r.gesture(2); lay(); ok("back: the list, with how far it was read", r.alltext(r.children(page())[1])[1].endswith("%"), r.alltext(r.children(page())[1]))
+    r.click(r.children(page())[1]); lay(); ok("opened again at that page", body() == second, body()[:20])
+    turn(0); ok("... and back from there finds the page before", body() == first, body()[:20])
+    seen = first; n = 0
+    while n < 60:
+        b0 = body(); r.calls.clear(); turn(1)
+        if body() == b0: break
+        seen += body(); n += 1
+    ok("page by page to the end: every byte once, the last at 100%, a tap past it buzzes", seen == t.decode() and "100%" in r.alltext(page()) and ("motor", 4, 1) in r.calls, (len(seen.encode()), len(t), n))
     r.gesture(2); lay(); r.click(r.children(page())[0]); lay(); ok("the Markdown one, as text", body() == md.decode(), body())
     r.gesture(2); lay(); r.gesture(2); ok("back on the list leaves the app", r.root() is None or r.root() != root)
     print("%d/%d passed" % (sum(res), len(res))); return 0 if all(res) else 1
