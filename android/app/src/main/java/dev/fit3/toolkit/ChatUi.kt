@@ -95,6 +95,14 @@ fun DocsSection(ok: Boolean) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { Docs.load(ctx) }
     val docs by Docs.list.collectAsState(); val status by Docs.status.collectAsState()
+    var note by remember { mutableStateOf<String?>(null) }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        Thread {                                                       // the system picker grants the read; the text is taken out off the main thread
+            note = try { uris.take(Docs.MAX).forEach { Docs.add(ctx, it, null) }; ctx.getString(R.string.docs_added, minOf(uris.size, Docs.MAX)) }
+                   catch (e: Exception) { ctx.getString(R.string.docs_add_failed, e.message ?: e.javaClass.simpleName) }
+        }.start()
+    }
     Heading(stringResource(R.string.docs_title))
     Text(stringResource(R.string.docs_body), style = MaterialTheme.typography.bodySmall, color = muted)
     if (docs.isEmpty()) Text(stringResource(R.string.docs_none), style = MaterialTheme.typography.bodySmall, color = muted)
@@ -112,5 +120,9 @@ fun DocsSection(ok: Boolean) {
         "error" -> stringResource(R.string.docs_failed, rest)
         else -> stringResource(R.string.docs_waiting)
     }, style = MaterialTheme.typography.bodySmall, color = if (kind == "error") MaterialTheme.colorScheme.error else muted)
-    if (docs.isNotEmpty()) SecondaryButton({ DocsSync.kick(ctx) }, enabled = ok && kind != "sending") { Text(stringResource(R.string.docs_send)) }
+    note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SecondaryButton({ note = null; pick.launch(arrayOf("application/pdf", "text/*", "application/octet-stream")) }) { Text(stringResource(R.string.docs_pick)) }
+        if (docs.isNotEmpty()) TextButton({ DocsSync.kick(ctx) }, Modifier.heightIn(min = 48.dp), enabled = ok && kind != "sending") { Text(stringResource(R.string.docs_send)) }
+    }
 }

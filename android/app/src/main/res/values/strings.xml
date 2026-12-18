@@ -274,7 +274,8 @@
     <string name="soda_test_fail">Failed: %1$s</string>
     <string name="soda_saved_secret">(saved)</string>
     <string name="docs_title">Documents on the watch</string>
-    <string name="docs_body">The Docs app on the watch (docs.f3x) shows Markdown, text and PDF files as text. In any app, Share a file and choose Fit3 Docs. At most 8 documents of 64 kB of text each; images are left out, and a scanned PDF has no text.</string>
+    <string name="docs_body">The Docs app on the watch (docs.f3x) shows Markdown, text and PDF files as text. Add a file here, or Share one from any app and choose Fit3 Docs. At most 8 documents of 64 kB of text each; images are left out, and a scanned PDF has no text.</string>
+    <string name="docs_pick">Add a file</string>
     <string name="docs_none">No documents yet.</string>
     <string name="docs_remove">Remove</string>
     <string name="docs_send">Send again</string>
