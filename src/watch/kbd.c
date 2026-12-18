@@ -259,6 +259,7 @@ static void kb_head(lv_event_t *e) {
     if (lv_event_get_code(e) != EV_CLICKED || k->over) return;
     motor_once(1, 1);
     if (t == k->b_mode || t == k->b_lang) kb_commit(k);           /* Dubeolsik and Cheonjiin build vowels differently: a syllable is not carried across */
+    if (t == k->b_mode || t == k->b_lang) k->shift = 0;          /* a capital waiting for the sentence start is the old layout's: the new one decides again (Korean has none) */
     if (t == k->b_mode) { k->mode = !k->mode; k->layer = 0; k->pending = 0; kb_save_mode(k); kb_modetext(k); kb_autocap(k); kb_build(k); kb_show(k); }
     else if (t == k->b_lang) {                                   /* the language button switches to the next layout of the build */
         if (kb_nactive() < 2) return;

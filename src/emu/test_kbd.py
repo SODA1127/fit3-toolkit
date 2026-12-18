@@ -225,6 +225,8 @@ def main():
         press(k, "<"); ok("delete in Cheonjiin takes the last stroke: 겨 -> ㄱ + ᆢ (shown as ㄱㆍㆍ)", typed(k) == "한글 갂ㄱㆍㆍ", typed(k))
         b_mode = [c for c in r.children(k) if r.alltext(c) == ["T9"]][0]; r.click(b_mode); qw(k, "ㅣ")
         ok("the switch to Dubeolsik ends the syllable: a vowel after it does not join it", typed(k) == "한글 갂ㄱㆍㆍㅣ", typed(k)); e.call(A["obj_del"], k)
+        k = open_kb(16, saved=bytes([0, 6, 0, 0])); was = r.lang(k); r.click(r.children(k)[1]); ks = keyset(k)     # the layout before Korean (TR, its capital waiting at the start)
+        ok("switching to Korean from a layout with a capital waiting (TR) gives the plain jamo: ㄱ, not ㄲ", (was, r.lang(k)) == ("TR", "KO") and "ㄱ" in ks and "ㄲ" not in ks, (was, r.lang(k), sorted(ks)[:6])); e.call(A["obj_del"], k)
     e.hook(0x2c213a90, lambda em: r.font)
     # switching and remembering
     k = open_kb(16); b_cnt = r.children(k)[1]; r.click(b_cnt)
