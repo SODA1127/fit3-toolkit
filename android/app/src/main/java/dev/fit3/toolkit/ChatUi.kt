@@ -88,3 +88,29 @@ fun SodaSection() {
         color = if (r == "ok" || r == testing) muted else MaterialTheme.colorScheme.error) }
     if (Soda.status.startsWith("error")) Text(stringResource(R.string.soda_test_fail, Soda.status.removePrefix("error ")), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 }
+
+/** the Apps tab's part for the Docs app: the documents kept for the watch, and the last send */
+@Composable
+fun DocsSection(ok: Boolean) {
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { Docs.load(ctx) }
+    val docs by Docs.list.collectAsState(); val status by Docs.status.collectAsState()
+    Heading(stringResource(R.string.docs_title))
+    Text(stringResource(R.string.docs_body), style = MaterialTheme.typography.bodySmall, color = muted)
+    if (docs.isEmpty()) Text(stringResource(R.string.docs_none), style = MaterialTheme.typography.bodySmall, color = muted)
+    for (d in docs) Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(d.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text("${if (d.kind == "pdf") "PDF" else if (d.kind == "md") "Markdown" else "Text"} · ${(d.size + 1023) / 1024} kB", style = MaterialTheme.typography.bodySmall, color = muted)
+        }
+        TextButton({ Docs.remove(ctx, d.slot) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.docs_remove)) }
+    }
+    val (kind, rest) = status.split(" ", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+    if (docs.isNotEmpty() || kind == "error") Text(when (kind) {
+        "ok" -> stringResource(R.string.docs_synced, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(rest.toLongOrNull() ?: 0)))
+        "sending" -> stringResource(R.string.docs_sending)
+        "error" -> stringResource(R.string.docs_failed, rest)
+        else -> stringResource(R.string.docs_waiting)
+    }, style = MaterialTheme.typography.bodySmall, color = if (kind == "error") MaterialTheme.colorScheme.error else muted)
+    if (docs.isNotEmpty()) SecondaryButton({ DocsSync.kick(ctx) }, enabled = ok && kind != "sending") { Text(stringResource(R.string.docs_send)) }
+}

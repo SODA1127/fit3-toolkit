@@ -258,7 +258,7 @@ static void kb_head(lv_event_t *e) {
     else if (t == k->b_act && k->act) k->act(k);
 }
 /* the user's timer calls this (100 ms is fine): a multi-tap character is final 900 ms after its key */
-static void kb_tick(Kb *k, u32 now) {
+H void kb_tick(Kb *k, u32 now) {
     if (k->pending && now - k->tap_t > 900) { k->pending = 0; int was = k->shift; kb_autocap(k); if (was != k->shift) kb_build(k); }
 }
 /* the text the keyboard starts with (cut to the limit on a character boundary) */
@@ -270,7 +270,7 @@ H void kb_set_text(Kb *k, const char *s, u32 n) {
 
 /* builds the keyboard as children of parent (a full screen, 256 x 402): the header at the top (layout switch, language when the build has a choice, the action button), the text field,
  * the keys. buf holds cap + 1 bytes, disp cap + 2. `save` is the file of the layout choice. The block k must stay until parent is deleted (the keys point to it). */
-static void kb_ui(Kb *k, lv_obj_t *parent, char *buf, char *disp, u16 cap, const char *save, const char *act_label, void (*act)(Kb *), void *ud) {
+H void kb_ui(Kb *k, lv_obj_t *parent, char *buf, char *disp, u16 cap, const char *save, const char *act_label, void (*act)(Kb *), void *ud) {
     fill8(k, 0, sizeof(Kb)); k->buf = buf; k->disp = disp; k->cap = cap; k->save = save; k->act = act; k->ud = ud; buf[0] = 0;
     kb_load_mode(k); hg_reset(&k->hg); hg_reset(&k->hg_snap); kb_text_font(k);
     k->b_mode = mk_box(parent, 3, 4, 76, 40, KB_RADIUS + 4, C_BTN_OFF); k->l_mode = mk_text(k->b_mode, 0, (40 - kb_lh(FT_SMALL)) / 2, 76, FT_SMALL, C_WHITE, ALIGN_CENTER, "");

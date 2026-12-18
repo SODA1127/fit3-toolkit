@@ -3,7 +3,7 @@
 one function per operation of the toolkit (the same library calls the command-line tools use). `bt` objects only need: connect(addr, channel), write(bytes), read(max, timeout_ms) -> bytes | None (timeout) | empty (closed), close()."""
 import hashlib, json, os, socket, struct
 import lvlang, lvres
-import f3_link as L, f3_flash as F, f3x_install as I, f3_pull as P, f3x, f3_stock as S, fwd, build_package as B, validate_fwd, chat_sync as CS
+import f3_link as L, f3_flash as F, f3x_install as I, f3_pull as P, f3x, f3_stock as S, fwd, build_package as B, validate_fwd, chat_sync as CS, docs_sync as DS, docsfile as DF
 
 
 class AndroidSocket:
@@ -153,6 +153,15 @@ def build_package(stock_path, loader, icon, manifest_json, variant_id, bluetooth
     try: validate_fwd.validate_data(data, os.path.basename(out_path), lambda m: None)
     except validate_fwd.Invalid as e: raise L.Error("the result did not validate: %s" % e)
     sha = hashlib.sha256(data).hexdigest(); say("built %d bytes, every checksum and the stock updater checked, sha256 %s" % (len(data), sha)); return sha
+
+
+def docs_sync(addr, adapter, docs_json, seq, write_json, shown_json):
+    """the Docs app's files (src/device/docs_sync.py) -> the last seq written. No log file: the titles are private"""
+    return DS.sync(connector(addr, adapter), F.Journal(None, lambda m: None), json.loads(docs_json), int(seq), json.loads(write_json), json.loads(shown_json))
+
+
+def md_text(md):
+    return DF.md_text(str(md))
 
 
 def chat_sync(addr, adapter, rooms_json, seq, ack, write, app="chat"):

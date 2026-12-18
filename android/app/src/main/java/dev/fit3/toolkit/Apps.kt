@@ -77,6 +77,7 @@ fun Apps(addr: String, setAddr: (String) -> Unit, ok: Boolean, busy: Boolean, on
 
     ChatSection(ok)
     SodaSection()
+    DocsSection(ok)
 
     Heading(stringResource(R.string.apps_own))
     Text(stringResource(R.string.apps_own_body), style = MaterialTheme.typography.bodySmall, color = muted)

@@ -21,7 +21,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.update" android:exported="false" android:grantUriPermissions="true">
+        <activity android:name=".ShareActivity" android:exported="true" android:label="Fit3 Docs" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true">
+<intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="application/pdf" /><data android:mimeType="text/*" /><data android:mimeType="application/octet-stream" /></intent-filter>
+<intent-filter><action android:name="android.intent.action.SEND_MULTIPLE" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="application/pdf" /><data android:mimeType="text/*" /><data android:mimeType="application/octet-stream" /></intent-filter>
+</activity>
+<provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.update" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
         </provider>
         <service android:name=".OpService" android:exported="false" android:foregroundServiceType="connectedDevice" />

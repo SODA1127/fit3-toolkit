@@ -23,7 +23,8 @@ KINDS = {"tennis": ((46, 128, 222), (30, 93, 182)),     # court blue
          "memo": ((250, 204, 64), (230, 156, 24)),      # note yellow
          "merge": ((40, 176, 186), (20, 120, 150)),     # teal
          "chat": ((96, 140, 255), (52, 88, 214)),       # blue
-         "agent": ((255, 150, 90), (214, 92, 40))}       # blue
+         "agent": ((255, 150, 90), (214, 92, 40)),       # orange
+         "docs": ((90, 200, 190), (20, 130, 125))}       # blue
 WHITE = (255, 255, 255)
 
 
@@ -96,7 +97,15 @@ def _glyph_agent(x, y, rgb):
     return np.where(eyes[..., None], np.array(KINDS["agent"][1], float), rgb)
 
 
-GLYPHS = {"agent": _glyph_agent, "chat": _glyph_chat, "merge": _glyph_merge, "memo": _glyph_memo, "mars": _glyph_mars, "tennis": _glyph_tennis, "hub": _glyph_hub, "counter": _glyph_counter, "dice": _glyph_dice}
+def _glyph_docs(x, y, rgb):
+    page = _rr(x, y, 32, 32, 13.0, 17.0, 3.0)                                               # a white page with four lines of text
+    rgb = np.where(page[..., None], np.array(WHITE, float), rgb)
+    lines = np.zeros(x.shape, bool)
+    for k, (cy, w) in enumerate(((22, 16), (28, 16), (34, 16), (40, 10))): lines |= (abs(y - cy) <= 1.2) & (x >= 24) & (x <= 24 + w)
+    return np.where(lines[..., None], np.array(KINDS["docs"][1], float), rgb)
+
+
+GLYPHS = {"docs": _glyph_docs, "agent": _glyph_agent, "chat": _glyph_chat, "merge": _glyph_merge, "memo": _glyph_memo, "mars": _glyph_mars, "tennis": _glyph_tennis, "hub": _glyph_hub, "counter": _glyph_counter, "dice": _glyph_dice}
 
 
 def draw(kind="tennis", size=SIZE):

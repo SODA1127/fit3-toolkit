@@ -105,4 +105,4 @@ def main():
     print("%d/%d passed" % (sum(res), len(res))); return 0 if all(res) else 1
 
 
-sys.exit(main())
+if __name__ == "__main__": sys.exit(main())
