@@ -2,7 +2,8 @@
 /* apps/chat.c: the chat rooms the phone saw in its message notifications, and replies typed on the watch (the files: ../chat.h; the phone side: the Android app's Chat sync).
  *
  * The list: one card per room, newest first: its name, its last message, the time and the unread count. A tap opens the room: its last messages as bubbles (theirs on the left with the
- * sender's name in a group, ours on the right), then Reply, which opens the keyboard of the replies (kbcore.h) with Send. A sent reply waits in /user/chatout.bin ("Sending...") until the
+ * sender's name in a group, ours on the right), then Chat, which opens the keyboard of the replies (kbcore.h) with Send. A tap on one of their bubbles opens it too, in a group with "@name "
+ * already typed (the messenger's own quoting reply is not something a notification can send). A sent reply waits in /user/chatout.bin ("Sending...") until the
  * phone has handed it to the messenger, which it shows by its `ack` in /user/chatin.bin; a reply the phone could not send comes back marked "Not sent".
  * The app reads the header of chatin.bin every 2 s and redraws when the phone wrote a new one. Text: the keyboard's text font, so Korean and the firmware's emoji show (kbcore.h).
  * The files are plain: anyone in Bluetooth range of a watch with the file-service patches can read them (docs/chat.md). */
@@ -29,7 +30,7 @@
 #define C_WAIT 0x4a69
 typedef struct {
     Kb kb;
-    lv_obj_t *root, *title, *page, *ed, *row[12];
+    lv_obj_t *root, *title, *page, *ed, *row[12], *bub[16]; u8 bub_msg[16]; int nbub;      /* bub: their bubbles in the open room, and which message each one is */
     lv_timer_t *timer;
     const void *lf; u32 lfont[8];
     u8 *in; u32 in_n, seq, poll_t; int rooms;                    /* chatin.bin as last read (rooms < 0: none or damaged) */
@@ -113,10 +114,13 @@ static void chat_list(Chat *s) {
     lv_obj_scroll_to_y(s->page, 0, 0);
 }
 
-/* a bubble at y: returns the y under it */
-static i32 chat_bubble(Chat *s, i32 y, const char *x, u32 n, int mine, u16 col, const char *note) {
+static void chat_bubble_cb(lv_event_t *e);
+/* a bubble at y: returns the y under it. msg >= 0: one of theirs, which a tap answers */
+static i32 chat_bubble(Chat *s, i32 y, const char *x, u32 n, int mine, u16 col, const char *note, int msg) {
     char t[CHAT_MAX + 120]; chat_text(t, sizeof t, x, n, 0);
-    lv_obj_t *b = mk_box(s->page, 0, y, 40, 40, 16, col); lv_obj_clear_flag(b, FL_CLICKABLE);
+    lv_obj_t *b = mk_box(s->page, 0, y, 40, 40, 16, col);
+    if (msg >= 0 && s->nbub < 16) { s->bub[s->nbub] = b; s->bub_msg[s->nbub++] = (u8)msg; lv_obj_add_event_cb(b, chat_bubble_cb, 0, s); }
+    else lv_obj_clear_flag(b, FL_CLICKABLE);
     lv_obj_t *l = mk_text(b, 12, 8, SIZE_CONTENT, s->lf, C_WHITE, ALIGN_LEFT, t);
     lv_obj_update_layout(l);
     if (lv_obj_get_width(l) > BUBBLE_W) { lv_obj_set_width(l, BUBBLE_W); lv_obj_update_layout(l); }
@@ -127,7 +131,7 @@ static i32 chat_bubble(Chat *s, i32 y, const char *x, u32 n, int mine, u16 col, 
 }
 static void chat_room(Chat *s, int i) {
     ChRoom r; if (i < 0 || i >= s->rooms || !ch_room_at(s->in, i, &r)) { chat_list(s); return; }
-    lv_obj_clean(s->page); fill8(s->row, 0, sizeof s->row); s->cur = i; s->cur_key = r.key;
+    lv_obj_clean(s->page); fill8(s->row, 0, sizeof s->row); s->nbub = 0; s->cur = i; s->cur_key = r.key;
     char t[80]; chat_text(t, 70, r.title, r.tlen, 1); lv_label_set_text(s->title, t); set_text_font(s->title, s->lf); s->t_title[0] = 0;
     i32 y = 0; const u8 *q = r.msgs, *end = s->in + s->in_n; ChMsg m; const char *prev = 0; u32 prev_n = 0;
     for (int k = 0; k < r.nmsg; k++) {
@@ -136,20 +140,20 @@ static void chat_room(Chat *s, int i) {
             char nm[40]; chat_text(nm, sizeof nm, m.sender, m.slen, 1); mk_text(s->page, 14, y, 230, s->lf, C_MUTED, ALIGN_LEFT, nm); y += kb_lh(s->lf) + 2;
         }
         if (m.who == CH_THEM) { prev = m.sender; prev_n = m.slen; } else prev = 0;
-        y = chat_bubble(s, y, m.text, m.tlen, m.who != CH_THEM, m.who == CH_FAILED ? C_WARN : m.who == CH_ME ? C_MINE : C_CARD, m.who == CH_FAILED ? "Not sent" : 0);
+        y = chat_bubble(s, y, m.text, m.tlen, m.who != CH_THEM, m.who == CH_FAILED ? C_WARN : m.who == CH_ME ? C_MINE : C_CARD, m.who == CH_FAILED ? "Not sent" : 0, m.who == CH_THEM && (r.flags & CH_REPLY) ? k : -1);
     }
     const u8 *p = s->out + 8;                                    /* our replies the phone has not handled yet */
     for (u32 k = 0; k < ch_u16(s->out + 4); k++) {
-        if (ch_u32(p + 4) == r.key) y = chat_bubble(s, y, (const char *)p + 10, ch_u16(p + 8), 1, C_WAIT, "Sending...");
+        if (ch_u32(p + 4) == r.key) y = chat_bubble(s, y, (const char *)p + 10, ch_u16(p + 8), 1, C_WAIT, "Sending...", -1);
         p += 10 + ch_u16(p + 8);
     }
     if (!r.nmsg && !ch_u16(s->out + 4)) { mk_text(s->page, 0, y + 20, SCREEN_W, FT_SMALL, C_MUTED, ALIGN_CENTER, "No messages"); y += 70; }
     int can = (r.flags & CH_REPLY) != 0;
-    lv_obj_t *b = mk_pill(s->page, 40, y + 6, 176, can ? "Reply" : "Can't reply", 0, chat_reply_cb, s);
+    lv_obj_t *b = mk_pill(s->page, 40, y + 6, 176, can ? "Chat" : "Can't send", 0, chat_reply_cb, s);
     if (!can) { set_bg_color(b, C_BTN_OFF); mk_text(s->page, 10, y + 64, SCREEN_W - 20, FT_SMALL, C_MUTED, ALIGN_CENTER, "Wait for a new message"); y += 40; }
     y += 70;
     lv_obj_update_layout(s->page);
-    i32 ph = SCREEN_H - 44; lv_obj_scroll_to_y(s->page, y > ph ? y - ph : 0, 0);    /* the newest at the bottom, with Reply */
+    i32 ph = SCREEN_H - 44; lv_obj_scroll_to_y(s->page, y > ph ? y - ph : 0, 0);    /* the newest at the bottom, with Chat */
 }
 static void chat_show(Chat *s) {                                  /* redraw what is open, in a new file: the room by its key */
     if (s->cur < 0) { chat_list(s); return; }
@@ -165,12 +169,27 @@ static void chat_send(Kb *k) {
     if (!ch_out_add(s->out, ack, s->cur_key, s->buf, k->len)) { motor_once(4, 1); return; }      /* the outbox is full: the phone has not been by for a while */
     chat_out_save(s); motor_once(1, 1); chat_close_editor(s);
 }
-static void chat_reply_cb(lv_event_t *e) {
-    Chat *s = (Chat *)lv_event_get_user_data(e);
-    if (lv_event_get_code(e) != EV_CLICKED || s->ed || s->cur < 0) return;
-    ChRoom r; if (!ch_room_at(s->in, s->cur, &r) || !(r.flags & CH_REPLY)) { motor_once(4, 1); return; }
+/* the keyboard for the open room, with `pre` (n bytes) already typed */
+static void chat_editor(Chat *s, const char *pre, u32 n) {
+    ChRoom r; if (s->ed || s->cur < 0 || !ch_room_at(s->in, s->cur, &r) || !(r.flags & CH_REPLY)) { motor_once(4, 1); return; }
     s->ed = mk_root(s->root);
     kb_ui(&s->kb, s->ed, s->buf, s->disp, CHAT_MAX, CHAT_KB, "Send", chat_send, s);
+    if (n) kb_set_text(&s->kb, pre, n);
+}
+static void chat_reply_cb(lv_event_t *e) {
+    Chat *s = (Chat *)lv_event_get_user_data(e);
+    if (lv_event_get_code(e) == EV_CLICKED) chat_editor(s, "", 0);
+}
+static void chat_bubble_cb(lv_event_t *e) {                      /* a tap on their message: answer it; in a group, to its sender */
+    Chat *s = (Chat *)lv_event_get_user_data(e); lv_obj_t *t = lv_event_get_target(e);
+    if (lv_event_get_code(e) != EV_CLICKED || s->ed || s->cur < 0) return;
+    int k = 0; while (k < s->nbub && s->bub[k] != t) k++;
+    ChRoom r; ChMsg m; if (k == s->nbub || !ch_room_at(s->in, s->cur, &r)) return;
+    const u8 *q = r.msgs, *end = s->in + s->in_n;
+    for (int j = 0; j <= s->bub_msg[k]; j++) if (!(q = ch_msg(q, end, &m))) return;
+    char pre[40]; u32 n = 0;
+    if ((r.flags & CH_GROUP) && m.slen) { u32 sl = m.slen > 30 ? 30 : m.slen; while (sl < m.slen && sl && ((u8)m.sender[sl] & 0xc0) == 0x80) sl--; pre[n++] = '@'; mcopy(pre + n, m.sender, sl); n += sl; pre[n++] = ' '; }
+    motor_once(1, 1); chat_editor(s, pre, n);
 }
 static void chat_room_cb(lv_event_t *e) {
     Chat *s = (Chat *)lv_event_get_user_data(e); lv_obj_t *t = lv_event_get_target(e);
