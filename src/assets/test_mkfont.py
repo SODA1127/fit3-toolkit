@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for mkfont.py: the generated header is parsed back and looked up the way the firmware's LVGL does (cmap search of 0x2c288aac), then compared with the glyph tables.
-Needs PIL and /usr/share/fonts/google-roboto/Roboto-Medium.ttf (skips without it). Run: python3 -I src/assets/test_mkfont.py"""
-import os, re, sys
+Needs PIL and /usr/share/fonts/google-roboto/Roboto-Medium.ttf, or the file in F3_KB_FONT (skips without it). The fallback test needs a Korean font (fc-match "Noto Sans CJK KR", or F3_KB_FONT_KO).
+Run: python3 -I src/assets/test_mkfont.py"""
+import os, re, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import mkfont
 
-TTF = "/usr/share/fonts/google-roboto/Roboto-Medium.ttf"
+TTF = os.environ.get("F3_KB_FONT", "/usr/share/fonts/google-roboto/Roboto-Medium.ttf")
 
 
 def parse(h, name):
@@ -39,8 +40,8 @@ def unpack(bmp, off, w, h, bpp):
     return out
 
 
-def check(bpp, size, extra=""):
-    f = mkfont.build(TTF, size, extra, bpp); h = mkfont.emit(f, "T"); bmp, glyph, cmaps = parse(h, "T")
+def check(bpp, size, extra="", **kw):
+    f = mkfont.build(TTF, size, extra, bpp, **kw); h = mkfont.emit(f, "T"); bmp, glyph, cmaps = parse(h, "T")
     assert bmp == f["bitmap"] and len(glyph) == len(f["glyphs"]) == len(f["cps"]) + 1
     assert glyph[0] == (0, 0, 0, 0, 0, 0)
     for cp in f["cps"]:
@@ -65,6 +66,17 @@ def test_required_chars():
 def test_extra_and_bpp4():
     f, h = check(4, 20, "€§")
     assert 0x20ac in f["cps"] and 0xa7 in f["cps"] and max(max(g["px"] or [0]) for g in f["glyphs"]) == 15
+
+
+def test_fallback_font():
+    ko = os.environ.get("F3_KB_FONT_KO") or subprocess.run(["fc-match", "-f", "%{file}", "Noto Sans CJK KR:medium"], capture_output=True, text=True).stdout
+    if not ko or not os.path.isfile(ko) or 0x3131 not in mkfont.ttf_codepoints(ko): print("  skip: no Korean font"); return
+    jamo = "ㄱㅏㆍ"; f, h = check(2, 24, jamo, fallback=ko, fallback_size=22)
+    g = {c: f["glyphs"][i + 1] for i, c in enumerate(f["cps"])}
+    assert all(any(g[ord(c)]["px"]) for c in jamo) and g[ord("a")]["adv"] < g[ord("ㄱ")]["adv"] <= 24 * 16, "the jamo come from the Korean font, at most a key wide"
+    assert (f["ascent"], f["descent"]) == (lambda r: (r["ascent"], r["descent"]))(mkfont.build(TTF, 24, "", 2)), "the metrics stay those of the first font"
+    try: mkfont.build(TTF, 24, jamo, 2); raise AssertionError("a missing glyph without a fallback must be refused")
+    except SystemExit: pass
 
 
 def test_plan():

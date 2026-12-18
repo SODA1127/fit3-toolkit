@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """mkfont.py: turn a TTF into a C header with a static const LVGL 8.3 bitmap font for the Fit3 firmware's own LVGL (docs/details.md; the watch code is freestanding, no .data/.bss).
-    python3 -I mkfont.py <font.ttf> <px size> <out.h> --name KB24 [--chars "extra chars"] [--bpp 2|4]
+    python3 -I mkfont.py <font.ttf> <px size> <out.h> --name KB24 [--chars "extra chars"] [--bpp 2|4] [--fallback <font.ttf|.otf> [--fallback-size px]]
+The characters the first font lacks are drawn from --fallback (the jamo of the Korean keyboard: a Korean font), on the same baseline.
 The header defines `H const lv_font_t FONT_<name>` (H comes from src/watch/ui.h, which must be included first) and covers ASCII 0x20..0x7e, the Polish letters and --chars.
 Structure layouts were read from the firmware's own lv_font_load (0x2c288010) and lv_font_get_glyph_dsc_fmt_txt / lv_font_get_bitmap_fmt_txt (0x2c288d70, 0x2c288b9c, helper 0x2c288aac):
   lv_coord_t is int32 here, so lv_font_t is 32 bytes: get_glyph_dsc +0, get_glyph_bitmap +4, line_height +8, base_line +0xc, subpx:2 +0x10, underline_position +0x11, underline_thickness +0x12, dsc +0x14, fallback +0x18, user_data +0x1c.
@@ -23,9 +24,10 @@ def charset(extra="", polish=True):
 def ttf_codepoints(path):
     """the code points a TrueType font maps to a glyph (cmap formats 4 and 12), so that a missing letter is refused instead of drawn as an empty box"""
     import struct
-    d = open(path, "rb").read(); n = struct.unpack_from(">H", d, 4)[0]; cm = None
+    d = open(path, "rb").read(); base = struct.unpack_from(">I", d, 12)[0] if d[:4] == b"ttcf" else 0      # a collection: its first font
+    n = struct.unpack_from(">H", d, base + 4)[0]; cm = None
     for i in range(n):
-        tag, _, off, ln = struct.unpack_from(">4sIII", d, 12 + 16 * i)
+        tag, _, off, ln = struct.unpack_from(">4sIII", d, base + 12 + 16 * i)
         if tag == b"cmap": cm = off
     assert cm is not None, "no cmap table in %s" % path
     out = set(); k = struct.unpack_from(">H", d, cm + 2)[0]
@@ -40,6 +42,19 @@ def ttf_codepoints(path):
             for g in range(ng):
                 a, b, _ = struct.unpack_from(">III", d, t + 16 + 12 * g); out |= set(range(a, b + 1))
     return out
+
+
+KOREAN_FONTS = ("Noto Sans CJK KR:medium", "Noto Sans KR:medium", "NanumGothic:bold")       # tried in this order by find_korean_font (fc-match); all are under the SIL Open Font License
+
+
+def find_korean_font():
+    """a font with the Hangul jamo (U+3131..U+318E), found with fc-match, or None"""
+    import subprocess
+    for pat in KOREAN_FONTS:
+        try: f = subprocess.run(["fc-match", "-f", "%{file}", pat], capture_output=True, text=True).stdout
+        except OSError: return None
+        if f and os.path.isfile(f) and {0x3131, 0x3163, 0x318d} <= ttf_codepoints(f): return f
+    return None
 
 
 def plan_cmaps(cps):
@@ -60,12 +75,15 @@ def plan_cmaps(cps):
     return out
 
 
-def render(ttf, size, cps, bpp):
-    """-> (ascent, descent, glyphs) with glyphs[0] the empty glyph; each glyph: dict(cp, adv, w, h, x, y, bits (list of pixel levels)), adv in 1/16 px, y = offset of the bottom above the baseline"""
+def render(ttf, size, cps, bpp, fallback=None):
+    """-> (ascent, descent, glyphs) with glyphs[0] the empty glyph; each glyph: dict(cp, adv, w, h, x, y, bits (list of pixel levels)), adv in 1/16 px, y = offset of the bottom above the baseline.
+    fallback: (ttf, size, code points) drawn from that font instead (the metrics of the font stay those of the first)"""
     from PIL import Image, ImageDraw, ImageFont
-    f = ImageFont.truetype(ttf, size); asc, desc = f.getmetrics(); mx = (1 << bpp) - 1
+    f0 = ImageFont.truetype(ttf, size); asc, desc = f0.getmetrics(); mx = (1 << bpp) - 1
+    f1 = ImageFont.truetype(fallback[0], fallback[1]) if fallback else None; other = set(fallback[2]) if fallback else set()
     gl = [dict(cp=0, adv=0, w=0, h=0, x=0, y=0, px=[])]
     for cp in cps:
+        f = f1 if cp in other else f0
         ch = chr(cp); adv = int(round(f.getlength(ch) * 16)); pad = size; base = asc + size          # PIL's getbbox includes the advance box, so the ink box is measured on a canvas
         cv = Image.new("L", (int(adv / 16) + 2 * pad + 2, base + desc + size), 0); ImageDraw.Draw(cv).text((pad, base), ch, font=f, fill=255, anchor="ls")
         bb = cv.getbbox()
@@ -84,10 +102,15 @@ def pack(px, bpp):
     return bytes(out)
 
 
-def build(ttf, size, extra="", bpp=2, polish=True):
-    cps = charset(extra, polish); missing = [chr(c) for c in cps if c not in ttf_codepoints(ttf)]
-    if missing: raise SystemExit("%s has no glyph for: %s" % (os.path.basename(ttf), " ".join(missing)))
-    asc, desc, gl = render(ttf, size, cps, bpp); bitmap = bytearray(b"\0"); idx = [0]    # byte 0 belongs to glyph 0
+def build(ttf, size, extra="", bpp=2, polish=True, fallback=None, fallback_size=None):
+    """fallback: a second font for the characters the first one lacks (drawn at fallback_size, default size)"""
+    cps = charset(extra, polish); have = ttf_codepoints(ttf); missing = [c for c in cps if c not in have]; fb = None
+    if missing and fallback:
+        have2 = ttf_codepoints(fallback); still = [chr(c) for c in missing if c not in have2]
+        if still: raise SystemExit("neither %s nor %s has a glyph for: %s" % (os.path.basename(ttf), os.path.basename(fallback), " ".join(still)))
+        fb = (fallback, fallback_size or size, missing)
+    elif missing: raise SystemExit("%s has no glyph for: %s" % (os.path.basename(ttf), " ".join(chr(c) for c in missing)))
+    asc, desc, gl = render(ttf, size, cps, bpp, fb); bitmap = bytearray(b"\0"); idx = [0]    # byte 0 belongs to glyph 0
     for g in gl[1:]:
         b = pack(g["px"], bpp); idx.append(len(bitmap) if b else 0); bitmap += b
     return dict(size=size, bpp=bpp, ascent=asc, descent=desc, cps=cps, glyphs=gl, bitmap_index=idx, bitmap=bytes(bitmap), cmaps=plan_cmaps(cps))
@@ -126,7 +149,8 @@ def main(argv):
     ttf, size, out = argv[0], int(argv[1]), argv[2]; name = argv[argv.index("--name") + 1]
     extra = argv[argv.index("--chars") + 1] if "--chars" in argv else ""; bpp = int(argv[argv.index("--bpp") + 1]) if "--bpp" in argv else 2
     assert bpp in (2, 4)
-    f = build(ttf, size, extra, bpp); open(out, "w").write(emit(f, name))
+    fb = argv[argv.index("--fallback") + 1] if "--fallback" in argv else None; fbs = int(argv[argv.index("--fallback-size") + 1]) if "--fallback-size" in argv else None
+    f = build(ttf, size, extra, bpp, fallback=fb, fallback_size=fbs); open(out, "w").write(emit(f, name))
     m = {c: g for c, g in zip(f["cps"], f["glyphs"][1:])}
     print("wrote %s: %d glyphs, %d cmaps, bitmap %d bytes, line_height %d base_line %d, adv M %.2f i %.2f px" % (out, len(f["cps"]), len(f["cmaps"]), len(f["bitmap"]), f["ascent"] + f["descent"], f["descent"], m[77]["adv"] / 16, m[105]["adv"] / 16))
 
