@@ -100,9 +100,10 @@ src/
 ├── build_firmware.py     one command: your stock package -> a package with the hub or an app
 ├── watch/                the code that runs on the watch
 │   ├── hub.c             the Application Hub: window, list, loader of installed apps
-│   ├── kbd.c, kblang.py  the reply keyboard and its layouts per language
+│   ├── kbcore.h, kbd.c   the keyboard widget, and the reply keyboard's window
+│   ├── kblang.py         the layouts per language
 │   ├── ui.h              shared header: firmware functions, colours, fonts, widgets
-│   └── apps/             demo apps (Tennis Score, Counter, Dice, Mars Production) and the guide to writing your own
+│   └── apps/             demo apps (Tennis Score, Counter, Dice, Mars Production), Memo, and the guide to writing your own
 ├── f3x/                  the .f3x app format and its builder
 ├── device/               talk to the watch: flash a package, install apps, copy fonts and images off it, look for the stock package on it
 ├── firmware/             read, patch, validate and rebuild firmware packages

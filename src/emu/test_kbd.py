@@ -34,8 +34,12 @@ class Rig(_Rig):
         pad = [c for c in self.children(kb) if len(self.children(c)) > 3 and all(self.labels(g) for g in self.children(c)[:2])][-1]
         return pad, {self.alltext(k)[0]: k for k in self.children(pad) if self.alltext(k)}
     def state(self, kb): return self.e.u32(kb + 0x10)
-    def timer_run(self, kb):                                           # the 100 ms timer of the window: Kb.timer is the thirteenth pointer of the state block
-        t = self.e.u32(self.state(kb) + 48); self.e.call(self.e.u32(t + 8), t)
+    def timer_run(self, kb):                                           # the 100 ms timer of the window: the pointer in the state block to a timer whose user data is that block
+        st = self.state(kb)
+        for off in range(0, self.sizes[st], 4):
+            t = self.e.u32(st + off)
+            if 0x20000000 <= t < 0x20800000 and t % 4 == 0 and self.e.u32(t + 12) == st and 0x2c3a0524 <= (self.e.u32(t + 8) & ~1) < 0x2c3b0000: self.e.call(self.e.u32(t + 8), t); return
+        raise AssertionError("timer not found")
     def cnt(self, kb): return self.alltext(self.children(kb)[-2])[-1]              # the text field is the second last child of the window; the count is its last label
     def used(self, kb): return int(self.cnt(kb).split("/")[0])
     def lang(self, kb): return self.alltext(self.children(kb)[1])[0]                # with a choice of languages the button after the layout switch names the layout

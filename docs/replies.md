@@ -65,7 +65,7 @@ Hangul is typed as jamo and put together into syllables as you type (`src/watch/
 | Data | the row looks up the current notice exactly like the stock reply rows (`0x2c0ed1f8`), reads its `seq_id` (record `+0x124`) and passes a small block to the window through `wm_open`. |
 | Send | `0x2c112f58(seq_id, text, length)`, checked first against the phone link (`0x2c0e6ef4`). |
 
-Details of the firmware side: [details.md](details.md), section 8. Code: [`src/watch/kbd.c`](../src/watch/kbd.c), layouts [`src/watch/kblang.py`](../src/watch/kblang.py), font generator [`src/assets/mkfont.py`](../src/assets/mkfont.py).
+Details of the firmware side: [details.md](details.md), section 8. Code: the window [`src/watch/kbd.c`](../src/watch/kbd.c), the keyboard [`src/watch/kbcore.h`](../src/watch/kbcore.h) (also used by the Memo app, [src/watch/apps](../src/watch/apps/README.md)), layouts [`src/watch/kblang.py`](../src/watch/kblang.py), font generator [`src/assets/mkfont.py`](../src/assets/mkfont.py).
 
 ## Status
 
