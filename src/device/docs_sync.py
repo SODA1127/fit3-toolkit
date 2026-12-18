@@ -2,7 +2,8 @@
 """docs_sync.py: the phone's side of the Docs app (src/device/docsfile.py, src/watch/docs.h). It writes /user/doc0.txt .. doc7.txt and /user/docs.bin, and nothing else.
 
     sync(connect, j, docs, seq, write_slots, shown=()) -> the last seq written
-        docs: [{"slot", "kind", "size", "title", "path"}]: the documents the watch should list (`path`: the text on the phone, UTF-8);
+        docs: [{"slot", "kind", "size", "title", "path", "images"}]: the documents the watch should list (`path`: the text on the phone, UTF-8; `images`: the paths of
+        its images on the phone, already DIM1 files);
         write_slots: the slots whose text the watch does not have yet. Their files are written first, one session each, then the index.
         shown: the slots the watch's index names now. A slot to write that it names (another document, taken off) is taken off the watch's list first.
 
@@ -34,6 +35,10 @@ def sync(connect, j, docs, seq, write_slots, shown=(), pause=F.pause):
         with open(d["path"], "rb") as f: data = f.read()
         if len(data) != d["size"] or len(data) > D.MAX_DOC: raise ValueError("document %d: %d bytes, not %d" % (slot, len(data), d["size"]))
         session(connect, j, "doc%d" % slot, lambda link: F.write_file(link, data, D.doc_path(slot), trace=j.trace)); pause(GAP)
+        for n, ip in enumerate((d.get("images") or [])[:D.MAX_IMAGES], 1):
+            with open(ip, "rb") as f: img = f.read()
+            if img[:4] != D.MAGIC_IMG: raise ValueError("document %d, image %d: not a DIM1 file" % (slot, n))
+            session(connect, j, "image", lambda link: F.write_file(link, img, D.img_path(slot, n), trace=j.trace)); pause(GAP)
     session(connect, j, "index", lambda link: F.write_file(link, index, D.INDEX, trace=j.trace))
     j.trace("wrote %s: %d documents, seq %d" % (D.INDEX, len(docs), seq))                # titles and texts stay out of the log
     return seq

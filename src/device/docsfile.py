@@ -4,12 +4,17 @@
     encode_index(docs, seq) -> bytes         docs: [{"slot", "kind", "size", "title"}]
     decode_index(data) -> {"seq", "docs"}
     md_text(markdown) -> str                 headings, lists, quotes, code, links, emphasis as plain text
-    fit(text) -> bytes                       UTF-8, cut to MAX_DOC at a character"""
+    fit(text) -> bytes                       UTF-8, cut to MAX_DOC at a character
+    img_encode(w, h, gray) -> bytes          an image for the watch: 16 greys, dithered (gray: w * h bytes, 0 black .. 255 white)
+
+A document's images are /user/di<slot>_<n>.bin (n from 1), each "DIM1", u16 w, u16 h, then LV_IMG_CF_INDEXED_4BIT: 16 palette entries (B, G, R, A), 4 bits a pixel,
+the left one in the high nibble, rows padded to a byte. The text marks where each is with a line "[image n]" or "[image n: alt]"; the index keeps their count."""
 import re, struct
 
 MAGIC = b"DOX1"
 INDEX = "/user/docs.bin"
 MAX_DOCS, MAX_TITLE, MAX_DOC = 8, 60, 64 * 1024
+MAX_IMAGES, IMG_W, IMG_H = 8, 236, 300                  # 236 x 300 at 4 bits: 35 kB, the most the watch is asked to hold at once
 KINDS = {"text": 0, "md": 1, "pdf": 2}
 CUT_NOTE = "\n\n[... the rest did not fit on the watch]"
 
@@ -17,6 +22,33 @@ CUT_NOTE = "\n\n[... the rest did not fit on the watch]"
 def doc_path(slot):
     if not 0 <= int(slot) < MAX_DOCS: raise ValueError("slot %r" % slot)
     return "/user/doc%d.txt" % int(slot)
+
+
+def img_path(slot, n):
+    doc_path(slot)
+    if not 1 <= int(n) <= MAX_IMAGES: raise ValueError("image %r" % n)
+    return "/user/di%d_%d.bin" % (int(slot), int(n))
+
+
+def img_encode(w, h, gray):
+    """w x h greys (bytes or a list, 0..255) as a DIM1 file: 16 levels with Floyd-Steinberg dithering, so a photo keeps its shading"""
+    if not (0 < w <= IMG_W and 0 < h <= IMG_H) or len(gray) != w * h: raise ValueError("image %d x %d" % (w, h))
+    err = [float(v) for v in gray]; stride = (w + 1) // 2; px = bytearray(stride * h)
+    for y in range(h):
+        row = y * w
+        for x in range(w):
+            v = err[row + x]; q = 0 if v <= 0 else 15 if v >= 255 else int(v * 15 / 255 + 0.5); e = v - q * 17
+            if x + 1 < w: err[row + x + 1] += e * 7 / 16
+            if y + 1 < h:
+                if x: err[row + w + x - 1] += e * 3 / 16
+                err[row + w + x] += e * 5 / 16
+                if x + 1 < w: err[row + w + x + 1] += e / 16
+            px[y * stride + x // 2] |= q << (4 if x % 2 == 0 else 0)
+    pal = b"".join(bytes((g * 17, g * 17, g * 17, 255)) for g in range(16))
+    return MAGIC_IMG + struct.pack("<HH", w, h) + pal + bytes(px)
+
+
+MAGIC_IMG = b"DIM1"
 
 
 def _cut(b, n):
@@ -37,7 +69,9 @@ def encode_index(docs, seq):
     body = b""
     for d in docs:
         doc_path(d["slot"]); t = _cut((d.get("title") or "").encode("utf-8"), MAX_TITLE)
-        body += struct.pack("<BBIB", d["slot"], KINDS.get(d.get("kind"), 0) if isinstance(d.get("kind"), str) else int(d.get("kind") or 0), int(d["size"]), len(t)) + t
+        kind = KINDS.get(d.get("kind"), 0) if isinstance(d.get("kind"), str) else int(d.get("kind") or 0) & 15
+        n = min(len(d.get("images") or []) if "images" in d else int(d.get("nimg") or 0), MAX_IMAGES)          # the count in the high nibble of the kind
+        body += struct.pack("<BBIB", d["slot"], kind | n << 4, int(d["size"]), len(t)) + t
     n = 16 + len(body)
     return MAGIC + struct.pack("<IHHHH", seq & 0xFFFFFFFF, len(docs), n, sum(body) & 0xFFFF, 0) + body
 
@@ -49,13 +83,30 @@ def decode_index(data):
     p = 16; docs = []
     for _ in range(k):
         slot, kind, size, tl = struct.unpack_from("<BBIB", data, p); p += 7
-        docs.append({"slot": slot, "kind": kind, "size": size, "title": data[p:p + tl].decode("utf-8")}); p += tl
+        docs.append({"slot": slot, "kind": kind & 15, "nimg": kind >> 4, "size": size, "title": data[p:p + tl].decode("utf-8")}); p += tl
     if p != n: raise ValueError("damaged docs.bin")
     return {"seq": seq, "docs": docs}
 
 
-def md_text(md):
-    """Markdown as text a small screen reads well: the structure kept with line breaks, "#" headings, "- " items and indents; the rest of the markup taken out. ASCII marks only"""
+_IMG = re.compile(r"!\[([^\]]*)\]\(\s*<?([^)\s>]*)>?(?:\s+[\"'][^)]*)?\)")
+
+
+def md_images(md):
+    """the addresses of the images in a Markdown text, in order, each once (none inside code fences)"""
+    seen = []; fence = False
+    for line in md.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if re.match(r"^\s*(```|~~~)", line): fence = not fence; continue
+        if not fence:
+            for m in _IMG.finditer(line):
+                if m.group(2) and m.group(2) not in seen: seen.append(m.group(2))
+    return seen
+
+
+def md_text(md, images=()):
+    """Markdown as text a small screen reads well: the structure kept with line breaks, "#" headings, "- " items and indents; the rest of the markup taken out. ASCII marks only.
+    images: the addresses whose images the watch gets, image 1 first: each becomes a line "[image n: alt]" (the watch's Image button); any other image is its alt text"""
+    num = {u: i + 1 for i, u in enumerate(list(images)[:MAX_IMAGES])}
+    _inline = lambda s: _inl(s, num)
     out = []; fence = False
     for line in md.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if re.match(r"^\s*(```|~~~)", line): fence = not fence; continue
@@ -76,12 +127,16 @@ def md_text(md):
         if "|" in line and line.strip().startswith("|"):
             out.append(" | ".join(_inline(c.strip()) for c in line.strip().strip("|").split("|"))); continue
         out.append(_inline(line.strip()))
-    text = "\n".join(out)
+    text = re.sub(r"\n\x00 *", "\n", re.sub(r" *\x00\n", "\n", "\n".join(out))).replace("\x00", "")     # the spaces around an image's own line go
     return re.sub(r"\n{3,}", "\n\n", text).strip() + "\n"
 
 
-def _inline(s):
-    s = re.sub(r"!\[([^\]]*)\]\([^)]*\)", lambda m: "[%s]" % (m.group(1) or "image"), s)    # an image: its alt text
+def _inl(s, num):
+    def img(m):
+        n = num.get(m.group(2)); alt = m.group(1).strip()
+        if not n: return "[%s]" % (alt or "image")
+        return "\x00\n[image %d%s]\n\x00" % (n, (": " + alt) if alt else "")                                # a line of its own: the watch looks for it at a line's start
+    s = _IMG.sub(img, s)
     s = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", s)                                         # a link: its text
     s = re.sub(r"<(https?://[^>]+)>", r"\1", s)
     s = re.sub(r"`([^`]*)`", r"\1", s)

@@ -160,8 +160,17 @@ def docs_sync(addr, adapter, docs_json, seq, write_json, shown_json):
     return DS.sync(connector(addr, adapter), F.Journal(None, lambda m: None), json.loads(docs_json), int(seq), json.loads(write_json), json.loads(shown_json))
 
 
-def md_text(md):
-    return DF.md_text(str(md))
+def md_text(md, images_json="[]"):
+    return DF.md_text(str(md), json.loads(images_json))
+
+
+def md_images(md):
+    return json.dumps(DF.md_images(str(md)))
+
+
+def img_encode(w, h, gray):
+    """w x h greys from the phone (a Java byte[]) as a watch image file"""
+    return DF.img_encode(int(w), int(h), bytes(b & 255 for b in gray) if not isinstance(gray, (bytes, bytearray)) else gray)
 
 
 def chat_sync(addr, adapter, rooms_json, seq, ack, write, app="chat"):

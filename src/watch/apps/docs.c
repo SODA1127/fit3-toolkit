@@ -25,7 +25,8 @@
 typedef struct { u32 size, off; } DocPos;                        /* a slot's place, for the document of that size */
 typedef struct {
     Kb kb;
-    lv_obj_t *root, *title, *page, *row[DX_MAX], *prev, *next;
+    lv_obj_t *root, *title, *page, *row[DX_MAX], *prev, *next, *iv; int pimg;     /* iv: the image open over the page; pimg: the first image the page marks */
+    u8 *ibuf; Icon dsc;
     lv_timer_t *timer;
     const void *lf; u32 lfont[8];
     u8 idx[DX_IDX_MAX]; u32 idx_n, seq, poll_t; int docs;        /* docs.bin as last read (docs < 0: none or damaged) */
@@ -35,6 +36,7 @@ typedef struct {
     u8 buf[PAGE + 8]; char t_title[TXT_MAX];
 } Docs;
 
+static int memeq8(const u8 *a, const char *b, u32 n) { while (n--) if (*a++ != (u8)*b++) return 0; return 1; }
 static u32 docs_read(const char *path, u8 *b, u32 cap) {
     i32 fd = f_open(path, "r"); if (fd < 0) return 0;
     u32 got = 0; while (got < cap) { i32 r = f_read(fd, b + got, cap - got); if (r <= 0) break; got += (u32)r; }
@@ -60,6 +62,15 @@ static void docs_pos_save(Docs *s) { blob_save(DOCS_POS, s->pos, sizeof s->pos);
 
 static void docs_open_cb(lv_event_t *e);
 static void docs_turn_cb(lv_event_t *e);
+static void docs_img_cb(lv_event_t *e);
+/* the number n of the first line "[image n" in the n bytes at b, 0 when none */
+static int docs_marker(const u8 *b, u32 n) {
+    for (u32 i = 0; i + 8 < n; i++) if ((i == 0 || b[i - 1] == '\n') && b[i] == '[' && memeq8(b + i + 1, "image ", 6)) {
+        int v = 0; u32 k = i + 7; while (k < n && b[k] >= '0' && b[k] <= '9' && v < 100) v = v * 10 + (b[k++] - '0');
+        if (v) return v;
+    }
+    return 0;
+}
 
 static void docs_list(Docs *s) {
     lv_obj_clean(s->page); lv_obj_add_flag(s->page, FL_SCROLLABLE); fill8(s->row, 0, sizeof s->row); s->cur = -1; s->prev = s->next = 0;
@@ -76,7 +87,7 @@ static void docs_list(Docs *s) {
         char t[80]; u32 n = d.tlen > 70 ? 70 : d.tlen; while (n < d.tlen && n && ((u8)d.title[n] & 0xc0) == 0x80) n--;
         mcopy(t, d.title, n); t[n] = 0;
         lv_obj_t *l = mk_text(c, 14, 10, 226, s->lf, C_WHITE, ALIGN_LEFT, t); lv_label_set_long_mode(l, LONG_DOT); lv_obj_set_size(l, 226, lh);
-        char m[40], *p = put(m, d.kind == 2 ? "PDF" : d.kind == 1 ? "Markdown" : "Text"); p = put(p, "  ");
+        char m[40], *p = put(m, d.kind == 2 ? "PDF" : d.kind == 1 ? "Markdown" : "Text"); if (d.nimg) p = put(p, "+img"); p = put(p, "  ");
         u32 kb = (d.size + 1023) / 1024; p = putn(p, kb ? kb : 1, 1); p = put(p, " kB");
         u32 at = docs_pos(s, &d); if (at) { p = put(p, "  "); p = putn(p, at / (d.size / 100 + 1), 1); p = put(p, "%"); }
         mk_text(c, 14, 14 + lh, 226, FT_SMALL, C_MUTED, ALIGN_LEFT, m);
@@ -122,12 +133,16 @@ static void docs_page(Docs *s) {
     if (!n) lv_label_set_text(l, "(empty)");
     char m[24], *p = putn(m, s->d.size ? (s->end >= s->d.size ? 100 : s->end / (s->d.size / 100 + 1)) : 100, 1); put(p, "%");
     i32 y = TEXT_H + 12;
-    mk_text(s->page, 0, y + 12, SCREEN_W, FT_SMALL, C_MUTED, ALIGN_CENTER, m);
+    s->pimg = docs_marker(s->buf, n); if (s->pimg > s->d.nimg) s->pimg = 0;
+    if (!s->pimg) mk_text(s->page, 0, y + 12, SCREEN_W, FT_SMALL, C_MUTED, ALIGN_CENTER, m);
     mk_text(s->page, 16, y + 12, 60, FT_SMALL, s->off ? C_WHITE : C_LINE, ALIGN_LEFT, "<");
     mk_text(s->page, SCREEN_W - 76, y + 12, 60, FT_SMALL, s->end < s->d.size ? C_WHITE : C_LINE, 3, ">");
     /* the halves that turn, see-through, over everything: a tap on a label goes to its parent, so the text must not be over them */
-    s->prev = mk_box(s->page, 0, 0, SCREEN_W / 2, SCREEN_H - 44, 0, C_BLACK); set_bg_opa(s->prev, 0); lv_obj_add_event_cb(s->prev, docs_turn_cb, 0, s);
-    s->next = mk_box(s->page, SCREEN_W / 2, 0, SCREEN_W / 2, SCREEN_H - 44, 0, C_BLACK); set_bg_opa(s->next, 0); lv_obj_add_event_cb(s->next, docs_turn_cb, 0, s);
+    if (s->pimg) { char t[16]; p = put(t, "Image "); putn(p, (u32)s->pimg, 1); mk_pill(s->page, 68, TEXT_H + 4, 120, t, 0, docs_img_cb, s); }
+    i32 hh = s->pimg ? TEXT_H + 4 : SCREEN_H - 44;                /* a page with an image: its button below the halves */
+    s->prev = mk_box(s->page, 0, 0, SCREEN_W / 2, hh, 0, C_BLACK); set_bg_opa(s->prev, 0); lv_obj_add_event_cb(s->prev, docs_turn_cb, 0, s);
+    s->next = mk_box(s->page, SCREEN_W / 2, 0, SCREEN_W / 2, hh, 0, C_BLACK); set_bg_opa(s->next, 0); lv_obj_add_event_cb(s->next, docs_turn_cb, 0, s);
+
     s->pos[s->d.slot].size = s->d.size; s->pos[s->d.slot].off = s->off; docs_pos_save(s);
 }
 static void docs_open(Docs *s, int i) {
@@ -158,6 +173,48 @@ static void docs_turn_cb(lv_event_t *e) {
     else { motor_once(4, 1); return; }                           /* the first or the last page */
     motor_once(1, 1); docs_page(s);
 }
+/* image n of the open document over the page: read whole when the memory is there, else every other row and pixel (half the size, a quarter of the bytes) */
+static void docs_img_close(Docs *s) { if (s->iv) lv_obj_del(s->iv); s->iv = 0; if (s->ibuf) app_free(s->ibuf); s->ibuf = 0; }
+static void docs_img_tap(lv_event_t *e) { Docs *s = (Docs *)lv_event_get_user_data(e); if (lv_event_get_code(e) == EV_CLICKED) docs_img_close(s); }
+static void docs_img(Docs *s, int n) {
+    docs_img_close(s);
+    s->iv = mk_box(s->root, 0, 0, SCREEN_W, SCREEN_H, 0, C_BLACK); lv_obj_add_event_cb(s->iv, docs_img_tap, 0, s);
+    char path[24], *p = put(path, "/user/di"); p = putn(p, s->d.slot, 1); p = put(p, "_"); putn(p, (u32)n, 1);
+    p = path; while (*p) p++; put(p, ".bin");
+    const char *err = 0; i32 fd = f_open(path, "r"); u8 h[8];
+    u32 w = 0, hgt = 0;
+    if (fd < 0 || f_read(fd, h, 8) != 8 || dx_u32(h) != 0x314d4944u) err = "No image";        /* "DIM1" */
+    else { w = dx_u16(h + 4); hgt = dx_u16(h + 6); if (!w || !hgt || w > DX_IMG_W || hgt > DX_IMG_H) err = "Bad image"; }
+    if (!err) {
+        u32 st = (w + 1) / 2, size = 64 + hgt * st, half = 0;
+        s->ibuf = (u8 *)app_malloc(size);
+        if (!s->ibuf) { half = 1; w = (w + 1) / 2; size = 64 + ((hgt + 1) / 2) * ((w + 1) / 2); s->ibuf = (u8 *)app_malloc(size); }
+        if (!s->ibuf) err = "Not enough memory";
+        else if (f_read(fd, s->ibuf, 64) != 64) err = "Bad image";
+        else if (!half) { u32 got = 0; while (got < hgt * st) { i32 r = f_read(fd, s->ibuf + 64 + got, hgt * st - got); if (r <= 0) break; got += (u32)r; } if (got != hgt * st) err = "Bad image"; }
+        else {
+            u8 row[DX_IMG_W / 2 + 1]; u32 w2 = w, st2 = (w2 + 1) / 2, y2 = 0;
+            for (u32 y = 0; y < hgt && !err; y++) {
+                u32 got = 0; while (got < st) { i32 r = f_read(fd, row + got, st - got); if (r <= 0) break; got += (u32)r; }
+                if (got != st) { err = "Bad image"; break; }
+                if (y & 1) continue;
+                u8 *o = s->ibuf + 64 + y2++ * st2; fill8(o, 0, st2);
+                for (u32 x = 0; x < w2; x++) { u8 v = row[x] >> 4; o[x / 2] |= (u8)((x & 1) ? v : v << 4); }      /* every other pixel: the high nibble of each byte */
+            }
+            hgt = y2;
+        }
+    }
+    if (fd >= 0) f_close(fd);
+    if (err) { if (s->ibuf) app_free(s->ibuf); s->ibuf = 0; mk_text(s->iv, 0, 180, SCREEN_W, FT_SMALL, C_MUTED, ALIGN_CENTER, err); motor_once(4, 1); return; }
+    s->dsc.hdr = ICON_HDR_I4(w, hgt); s->dsc.data_size = 64 + hgt * ((w + 1) / 2); s->dsc.data = s->ibuf; s->dsc.pad = 0;
+    lv_obj_t *im = lv_img_create(s->iv); lv_img_set_src(im, &s->dsc); lv_obj_set_pos(im, (SCREEN_W - (i32)w) / 2, (SCREEN_H - (i32)hgt) / 2);
+    char c[24]; p = put(c, "Image "); p = putn(p, (u32)n, 1); p = put(p, " of "); putn(p, s->d.nimg, 1);
+    mk_text(s->iv, 0, 10, SCREEN_W, FT_SMALL, C_MUTED, ALIGN_CENTER, c);
+}
+static void docs_img_cb(lv_event_t *e) {
+    Docs *s = (Docs *)lv_event_get_user_data(e);
+    if (lv_event_get_code(e) == EV_CLICKED && s->pimg && !s->iv) { motor_once(1, 1); docs_img(s, s->pimg); }
+}
 static void docs_tick(lv_timer_t *t) {
     Docs *s = (Docs *)timer_user_data(t); u32 now = lv_tick_get();
     if (now - s->poll_t < DOCS_POLL) return;
@@ -179,8 +236,9 @@ static void *docs_create(lv_obj_t *root) {
 }
 static int docs_back(void *st) {
     Docs *s = (Docs *)st;
+    if (s->iv) { docs_img_close(s); return 1; }
     if (s->cur >= 0) { docs_load(s); docs_list(s); return 1; }
     return 0;
 }
-static void docs_destroy(void *st) { Docs *s = (Docs *)st; if (s->timer) lv_timer_del(s->timer); s->timer = 0; app_free(s); }
+static void docs_destroy(void *st) { Docs *s = (Docs *)st; if (s->timer) lv_timer_del(s->timer); s->timer = 0; if (s->ibuf) app_free(s->ibuf); app_free(s); }
 APP_EXPORT(docs, "Docs", 0, docs_create, docs_back, docs_destroy)

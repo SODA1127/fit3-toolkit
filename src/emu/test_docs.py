@@ -59,6 +59,28 @@ def main():
         seen += body(); n += 1
     ok("page by page to the end: every byte once, the last at 100%, a tap past it buzzes", seen == t.decode() and "100%" in r.alltext(page()) and ("motor", 4, 1) in r.calls, (len(seen.encode()), len(t), n))
     r.gesture(2); lay(); r.click(r.children(page())[0]); lay(); ok("the Markdown one, as text", body() == md.decode(), body())
+    # a document with an image: the page that marks it has an Image button; the image opens over the page, a tap or back closes it
+    w, h = 40, 20; im = D.img_encode(w, h, bytes((x * 255 // (w - 1)) for y in range(h) for x in range(w)))
+    tx = D.fit("앞 글입니다.\n[image 1: 그림]\n뒤 글입니다.\n")
+    r.files["/user/doc2.txt"] = tx; r.files["/user/di2_1.bin"] = im
+    r.files["/user/doc3.txt"] = tx                                              # names an image that never arrived
+    r.gesture(2); lay()
+    r.files[D.INDEX] = D.encode_index([{"slot": 2, "kind": "md", "size": len(tx), "title": "그림 문서", "images": ["x"]}, {"slot": 3, "kind": "md", "size": len(tx), "title": "빠진 그림", "nimg": 1},
+                                       {"slot": 1, "kind": "md", "size": len(md), "title": "회의록"}], 2); poll()
+    ok("the list says which have images", [r.alltext(c)[1] for c in r.children(page())][:2] == ["Markdown+img  1 kB"] * 2, [r.alltext(c) for c in r.children(page())])
+    r.click(r.children(page())[0]); lay()
+    pill = [c for c in r.children(page()) if r.alltext(c) == ["Image 1"]]
+    ok("a page that marks an image has its button, below the turning halves", len(pill) == 1 and e.u32(pill[0] + 0x18) >= e.u32(half(1) + 0x20), r.alltext(page()))
+    n0 = len(r.children(root)); r.click(pill[0]); lay(); kids = r.children(root)
+    iv = kids[-1] if len(kids) == n0 + 1 else None
+    ok("a tap opens the image over the page: the picture and its number", iv and len(r.children(iv)) == 2 and r.alltext(iv) == ["Image 1 of 1"], kids and r.alltext(kids[-1]))
+    if iv:
+        img = r.children(iv)[0]; ok("... centred on the screen", (e.u32(img + 0x14), e.u32(img + 0x18)) == ((256 - w) // 2, (402 - h) // 2), (e.u32(img + 0x14), e.u32(img + 0x18)))
+    r.click(iv) if iv else None; lay(); ok("a tap on the image closes it", len(r.children(root)) == n0)
+    r.click(pill[0]); lay(); r.gesture(2); lay(); ok("back closes the image first, the page stays", len(r.children(root)) == n0 and body().startswith("앞 글"), body()[:10])
+    r.gesture(2); lay(); r.click(r.children(page())[1]); lay(); pill = [c for c in r.children(page()) if r.alltext(c) == ["Image 1"]]
+    r.calls.clear(); r.click(pill[0]); lay(); ok("an image that never arrived says so and buzzes", r.alltext(r.children(root)[-1]) == ["No image"] and ("motor", 4, 1) in r.calls, r.alltext(r.children(root)[-1]))
+    r.gesture(2); lay()
     r.gesture(2); lay(); r.gesture(2); ok("back on the list leaves the app", r.root() is None or r.root() != root)
     print("%d/%d passed" % (sum(res), len(res))); return 0 if all(res) else 1
 
