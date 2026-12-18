@@ -60,13 +60,14 @@ python3 -I src/firmware/fwx.py local/firmware/<name>.bin main local/re/main-<nam
 | `test_f3x.py` | installed `.f3x` apps: good, damaged, for another firmware, bad magic; removal | `--hub counter --no-native-transitions` | `main-hubtest.bin` (and `main-hubempty.bin`) |
 | `test_host.py` | the default mode: each app is a window of its own (id `0x10`); plays the window manager's part | `--hub counter,dice` | `main-hubhost.bin` |
 | `test_kbd.py` | the reply keyboard: the patched call site, the extra row, typing, send | `--hub counter,dice --reply-keyboard` | `main-reply.bin` |
+| `test_memo.py` | the Memo app as an installed `.f3x` (Korean and English): new, edit, the files written, delete by a long press, limits, restart | `--hub counter --no-native-transitions` | `main-hubtest.bin` |
 | `test_font.py` | the generated Roboto font with the Polish letters, rendered by the firmware's LVGL | none | `main-stock.bin` |
 | `test_icon.py` | the app-list icon of the replaced entry | `--app tennis` | `main-tennis.bin` |
 | `test_slots.py` | builds a package for every replaceable app-list entry and runs the window test on each (minutes; run it with the system `python3 -I`) | (builds its own) | |
 
 `rig.py` is the rig they share. `F3_WINDOW`, `F3_CREATE`, `F3_EVENT` and `F3_IMAGE` select another replaced window. What no test here can show: the slide animation, real timing, the look of rounded cards with children; those are judged on the watch ([docs/status.md](../../docs/status.md)).
 
-`screenshot_kbd.py` renders the page of quick replies with our row and the keyboard layers (same limits as `screenshot.py`).
+`screenshot_kbd.py` renders the page of quick replies with our row and the keyboard layers, `screenshot_memo.py` the Memo app: list, a card armed for deletion, the editor (same limits as `screenshot.py`).
 
 ## Screenshots of the tennis window (`screenshot.py`)
 

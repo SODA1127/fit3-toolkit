@@ -1,6 +1,6 @@
 # Apps
 
-Four demo apps. Use them as they are, or copy one and make it yours.
+Four demo apps and one with the keyboard (Memo). Use them as they are, or copy one and make it yours.
 
 | App | Source | Description | Size (`.f3x`) |
 |---|---|---|---|
@@ -8,10 +8,20 @@ Four demo apps. Use them as they are, or copy one and make it yours.
 | **Dice** | [`dice.c`](dice.c) | Rolls one or two dice and shows the sum. Shows drawing with plain boxes, a button that changes the mode and random numbers. | 3,761 B |
 | **Tennis Score** | [`tennis.c`](tennis.c) | A score keeper for a tennis match: points, games, sets and tie-break, who serves, undo, match, game and set timers and match stats; the match is saved. The biggest demo: an overlay closed by the back gesture and scoring rules tested on the PC ([`../test_score.c`](../test_score.c)). | 6,181 B |
 | **Mars Production** | [`mars.c`](mars.c) | A production tracker for the board game *Terraforming Mars*: the six production tracks (credits, steel, titanium, plants, energy, heat) with round −/+ buttons and a `Reset` that asks twice; the values are saved. Shows a list of rows with buttons and a two-step confirmation. | 3,982 B |
+| **Memo** | [`memo.c`](memo.c) | Short notes typed on the watch with the keyboard of the replies ([`../kbcore.h`](../kbcore.h)): Korean (Dubeolsik, Cheonjiin) and the Latin layouts. Up to 8 memos of 240 bytes; tap a card to edit, long press and tap again to delete. Each memo is its own small file (`/user/memo0.sav` ..), written once when the editor closes and only on a change. Installable file only (not in `--hub`). | 18,594 B (`ko,en`), 14,051 B (`en`) |
 
 Size is the installable file: header, code, relocation table and the 2,112-byte icon. *Terraforming Mars* is a game by FryxGames; this app is unofficial and not affiliated with them.
 
 ## Use them
+
+Memo carries the keyboard's font and layouts in its file, so it is built with the layouts you want (needs Roboto, and for `ko` a Korean font, as `--reply-keyboard` does):
+
+```sh
+python3 -I src/f3x/build_f3x.py src/watch/apps/memo.c memo.f3x --kb-lang ko,en
+python3 -I src/device/f3x_install.py install memo.f3x
+```
+
+Its image (16 kB with `ko,en`) is bigger than any app tried on a watch so far (6 kB): see [docs/f3x.md](../../../docs/f3x.md), *Limits*.
 
 The firmware's hub has no apps built in; you **install** each app as a file (no flashing). You can also build apps into the firmware if you prefer:
 
