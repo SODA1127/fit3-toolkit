@@ -39,6 +39,11 @@ def sync(connect, j, docs, seq, write_slots, shown=(), pause=F.pause):
             with open(ip, "rb") as f: img = f.read()
             if img[:4] != D.MAGIC_IMG: raise ValueError("document %d, image %d: not a DIM1 file" % (slot, n))
             session(connect, j, "image", lambda link: F.write_file(link, img, D.img_path(slot, n), trace=j.trace)); pause(GAP)
+            zp = (d.get("zooms") or [])[n - 1] if n <= len(d.get("zooms") or []) else ""
+            if zp:                                                              # the same image at twice the size, for the zoom
+                with open(zp, "rb") as f: z = f.read()
+                if z[:4] != D.MAGIC_IMG: raise ValueError("document %d, image %d: not a DIM1 file" % (slot, n))
+                session(connect, j, "zoom", lambda link: F.write_file(link, z, D.zoom_path(slot, n), trace=j.trace)); pause(GAP)
     session(connect, j, "index", lambda link: F.write_file(link, index, D.INDEX, trace=j.trace))
     j.trace("wrote %s: %d documents, seq %d" % (D.INDEX, len(docs), seq))                # titles and texts stay out of the log
     return seq

@@ -29,7 +29,7 @@ def main():
     r.click([x for x in r.children(r.list) if r.alltext(x) == ["Docs"]][0]); root = r.root()
     page = lambda: r.children(root)[1]; title = lambda: r.text(r.children(root)[0])
     half = lambda k: r.children(page())[-2 + k]                                 # the last two, over the rest: the left half (back), the right half (on)
-    turn = lambda k: (r.click(half(k)), lay())
+    turn = lambda k: (e.call(A["event_send"], half(k), 1, 0), r.click(half(k)), lay())      # pressed, then clicked, as a tap
     body = lambda: e.cstr(e.u32(r.children(page())[0] + 0x2c), 2048).encode("latin1").decode("utf-8", "replace")      # rig.text reads 512 bytes at most
 
     ok("no file from the phone: the list says how to start", r.alltext(page()) == ["No documents", "On the phone: Share a file, then Fit3 Toolkit"], r.alltext(page()))
@@ -52,6 +52,9 @@ def main():
     r.gesture(2); lay(); ok("back: the list, with how far it was read", r.alltext(r.children(page())[1])[1].endswith("%"), r.alltext(r.children(page())[1]))
     r.click(r.children(page())[1]); lay(); ok("opened again at that page", body() == second, body()[:20])
     turn(0); ok("... and back from there finds the page before", body() == first, body()[:20])
+    hold = lambda k: (e.call(A["event_send"], half(k), 1, 0), e.call(A["event_send"], half(k), 5, 0), r.click(half(k)), lay())    # pressed, long pressed, clicked on release
+    hold(1); last = body(); ok("a long press on the right half goes to the last page (the click after it does not turn)", "100%" in r.alltext(page()) and t.decode().endswith(last), r.alltext(page())[1:])
+    hold(0); ok("a long press on the left half goes to the first page", body() == first, body()[:20])
     seen = first; n = 0
     while n < 60:
         b0 = body(); r.calls.clear(); turn(1)
@@ -73,11 +76,30 @@ def main():
     ok("a page that marks an image has its button, below the turning halves", len(pill) == 1 and e.u32(pill[0] + 0x18) >= e.u32(half(1) + 0x20), r.alltext(page()))
     n0 = len(r.children(root)); r.click(pill[0]); lay(); kids = r.children(root)
     iv = kids[-1] if len(kids) == n0 + 1 else None
-    ok("a tap opens the image over the page: the picture and its number", iv and len(r.children(iv)) == 2 and r.alltext(iv) == ["Image 1 of 1"], kids and r.alltext(kids[-1]))
-    if iv:
-        img = r.children(iv)[0]; ok("... centred on the screen", (e.u32(img + 0x14), e.u32(img + 0x18)) == ((256 - w) // 2, (402 - h) // 2), (e.u32(img + 0x14), e.u32(img + 0x18)))
-    r.click(iv) if iv else None; lay(); ok("a tap on the image closes it", len(r.children(root)) == n0)
+    at = lambda o: (e.u32(o + 0x14), e.u32(o + 0x18))
+    ok("a tap opens the image over the page: the picture, its number, a hint, nine zones on top", iv and len(r.children(iv)) == 12 and r.alltext(iv) == ["Image 1 of 1", "Tap to close"], iv and r.alltext(iv))
+    ok("... centred on the screen", iv and at(r.children(iv)[0]) == ((256 - w) // 2, (402 - h) // 2), iv and at(r.children(iv)[0]))
+    zone = lambda k: r.children(r.children(root)[-1])[-9 + k]                  # the nine zones are the last children
+    r.click(zone(4)); lay(); ok("without a zoom image a tap closes it", len(r.children(root)) == n0)
     r.click(pill[0]); lay(); r.gesture(2); lay(); ok("back closes the image first, the page stays", len(r.children(root)) == n0 and body().startswith("앞 글"), body()[:10])
+    # the zoom: twice the size, only the part shown is read
+    zw, zh = 472, 100; zpal = bytes(range(48)); zidx = bytes(((x // 8) % 16) for y in range(zh) for x in range(zw))
+    r.files["/user/dz2_1.bin"] = D.img_pack(zw, zh, zpal, zidx, zoom=True)
+    r.click(pill[0]); lay(); ok("with a zoom image the hint says to tap a part", r.alltext(r.children(root)[-1]) == ["Image 1 of 1", "Tap a part to zoom"], r.alltext(r.children(root)[-1]))
+    r.calls.clear(); r.click(zone(3)); lay(); iv = r.children(root)[-1]
+    ok("a tap on the left zone zooms in: 2x, the window the image's size, centred", r.alltext(iv) == ["2x  (middle: back)"] and at(r.children(iv)[0]) == ((256 - 236) // 2, (402 - zh) // 2), (r.alltext(iv), at(r.children(iv)[0])))
+    zfile = r.files["/user/dz2_1.bin"]; n_ = 64 + zh * 118
+    def held():                                                                  # the newest image buffer the app holds (the rig's heap keeps every block)
+        a_ = max(x for x, n in r.sizes.items() if n == (n_ + 15) & ~15 and x not in r.freed); return e.read(a_, n_)
+    want = lambda zx: zfile[8:72] + b"".join(zfile[72 + y * 236 + zx // 2:72 + y * 236 + zx // 2 + 118] for y in range(zh))
+    ok("... and it holds just that part of the zoom image: its palette and the left 236 pixels of each row", held() == want(0))
+    r.calls.clear(); r.click(zone(3)); ok("at the left edge a tap further left only buzzes", ("motor", 4, 1) in r.calls)
+    r.calls.clear(); r.click(zone(5)); lay(); ok("a tap on the right zone moves right (no buzz)", ("motor", 4, 1) not in r.calls and r.alltext(r.children(root)[-1]) == ["2x  (middle: back)"])
+    ok("... by half a screen: the pixels from 118 on", held() == want(118))
+    r.click(zone(5)); lay(); r.calls.clear(); r.click(zone(5)); ok("... up to the right edge", ("motor", 4, 1) in r.calls)
+    r.click(zone(4)); lay(); ok("the middle zone zooms out", r.alltext(r.children(root)[-1]) == ["Image 1 of 1", "Tap a part to zoom"])
+    r.click(zone(0)); lay(); r.gesture(2); lay(); ok("back zooms out first", len(r.children(root)) == n0 + 1 and r.alltext(r.children(root)[-1])[0] == "Image 1 of 1")
+    r.gesture(2); lay(); ok("... then closes", len(r.children(root)) == n0)
     r.gesture(2); lay(); r.click(r.children(page())[1]); lay(); pill = [c for c in r.children(page()) if r.alltext(c) == ["Image 1"]]
     r.calls.clear(); r.click(pill[0]); lay(); ok("an image that never arrived says so and buzzes", r.alltext(r.children(root)[-1]) == ["No image"] and ("motor", 4, 1) in r.calls, r.alltext(r.children(root)[-1]))
     r.gesture(2); lay()

@@ -168,6 +168,11 @@ def md_images(md):
     return json.dumps(DF.md_images(str(md)))
 
 
+def img_pack(w, h, palette, idx, zoom=False):
+    """an image from the phone's 16 colours (48 bytes) and colour numbers (w * h bytes, Java byte[]s) as a watch file"""
+    return DF.img_pack(int(w), int(h), bytes(palette), bytes(idx), bool(zoom))
+
+
 def img_encode(w, h, gray):
     """w x h greys from the phone (a Java byte[]) as a watch image file"""
     return DF.img_encode(int(w), int(h), bytes(b & 255 for b in gray) if not isinstance(gray, (bytes, bytearray)) else gray)

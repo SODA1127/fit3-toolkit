@@ -6,15 +6,18 @@
     md_text(markdown) -> str                 headings, lists, quotes, code, links, emphasis as plain text
     fit(text) -> bytes                       UTF-8, cut to MAX_DOC at a character
     img_encode(w, h, gray) -> bytes          an image for the watch: 16 greys, dithered (gray: w * h bytes, 0 black .. 255 white)
+    img_pack(w, h, palette, idx) -> bytes    an image for the watch from 16 colours (48 bytes R, G, B) and a colour number a pixel (w * h bytes, 0..15): the phone chooses them
 
 A document's images are /user/di<slot>_<n>.bin (n from 1), each "DIM1", u16 w, u16 h, then LV_IMG_CF_INDEXED_4BIT: 16 palette entries (B, G, R, A), 4 bits a pixel,
-the left one in the high nibble, rows padded to a byte. The text marks where each is with a line "[image n]" or "[image n: alt]"; the index keeps their count."""
+the left one in the high nibble, rows padded to a byte. The text marks where each is with a line "[image n]" or "[image n: alt]"; the index keeps their count.
+/user/dz<slot>_<n>.bin, when there is one, is the same image at twice the size (at most 472 x 600), for the watch's zoom: it reads only the part it shows."""
 import re, struct
 
 MAGIC = b"DOX1"
 INDEX = "/user/docs.bin"
 MAX_DOCS, MAX_TITLE, MAX_DOC = 8, 60, 64 * 1024
 MAX_IMAGES, IMG_W, IMG_H = 8, 236, 300                  # 236 x 300 at 4 bits: 35 kB, the most the watch is asked to hold at once
+ZOOM_W, ZOOM_H = 2 * IMG_W, 2 * IMG_H
 KINDS = {"text": 0, "md": 1, "pdf": 2}
 CUT_NOTE = "\n\n[... the rest did not fit on the watch]"
 
@@ -28,6 +31,22 @@ def img_path(slot, n):
     doc_path(slot)
     if not 1 <= int(n) <= MAX_IMAGES: raise ValueError("image %r" % n)
     return "/user/di%d_%d.bin" % (int(slot), int(n))
+
+
+def zoom_path(slot, n):
+    return img_path(slot, n).replace("/di", "/dz")
+
+
+def img_pack(w, h, palette, idx, zoom=False):
+    mw, mh = (ZOOM_W, ZOOM_H) if zoom else (IMG_W, IMG_H)
+    if not (0 < w <= mw and 0 < h <= mh) or len(idx) != w * h or len(palette) != 48: raise ValueError("image %d x %d" % (w, h))
+    stride = (w + 1) // 2; px = bytearray(stride * h)
+    for y in range(h):
+        row = idx[y * w:(y + 1) * w]; o = y * stride
+        for x in range(0, w - 1, 2): px[o + x // 2] = (row[x] & 15) << 4 | (row[x + 1] & 15)
+        if w & 1: px[o + w // 2] = (row[w - 1] & 15) << 4
+    pal = b"".join(bytes((palette[3 * i + 2], palette[3 * i + 1], palette[3 * i], 255)) for i in range(16))      # B, G, R, A
+    return MAGIC_IMG + struct.pack("<HH", w, h) + pal + bytes(px)
 
 
 def img_encode(w, h, gray):

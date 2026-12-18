@@ -28,7 +28,8 @@ import java.io.File
 /**
  * Documents for the watch's Docs app (src/watch/apps/docs.c): files shared to this app (Markdown, text, PDF) kept as plain text in filesDir/docs/<slot>.txt, at most 8,
  * and written to the watch (src/device/docs_sync.py). Markdown becomes text (docsfile.md_text); a PDF gives its text (Android 15+), a scanned one has none.
- * Images, at most 8 a document, as 16 greys in filesDir/docs/<slot>_<n>.bin: a Markdown file's web (or data:) images, and pictures of a PDF's pages (all when there are 8 or
+ * Images, at most 8 a document, in 16 colours chosen for each (or 16 greys, docs_gray) in filesDir/docs/<slot>_<n>.bin, and when the picture has the detail, the same at twice
+ * the size in <slot>_<n>z.bin for the watch's zoom: a Markdown file's web (or data:) images, and pictures of a PDF's pages (all when there are 8 or
  * fewer, else the ones with little text, likely figures). The text marks each with a line "[image n...]", where the watch shows an Image button.
  */
 object Docs {
@@ -42,7 +43,11 @@ object Docs {
     private fun dir(ctx: Context) = File(ctx.filesDir, "docs").apply { mkdirs() }
     fun file(ctx: Context, slot: Int) = File(dir(ctx), "$slot.txt")
     private fun image(ctx: Context, slot: Int, n: Int) = File(dir(ctx), "${slot}_$n.bin")
-    private fun dropImages(ctx: Context, slot: Int) { for (n in 1..8) image(ctx, slot, n).delete() }
+    private fun zoom(ctx: Context, slot: Int, n: Int) = File(dir(ctx), "${slot}_${n}z.bin")
+    private fun dropImages(ctx: Context, slot: Int) { for (n in 1..8) { image(ctx, slot, n).delete(); zoom(ctx, slot, n).delete() } }
+    fun gray(ctx: Context) = prefs(ctx).getBoolean("docs_gray", false)
+    fun setGray(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("docs_gray", on).apply()
+    class Pic(val fit: ByteArray, val zoom: ByteArray?)
     private fun index(ctx: Context) = File(dir(ctx), "docs.json")
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("fit3", Context.MODE_PRIVATE)
 
@@ -64,9 +69,9 @@ object Docs {
         if (kind == "text" && !(mime.startsWith("text/") || low.endsWith(".txt") || mime == "application/octet-stream" || mime.isEmpty())) throw IllegalArgumentException("not a text, Markdown or PDF file")
         if (!Python.isStarted()) Python.start(AndroidPlatform(ctx))
         val fa = Python.getInstance().getModule("f3_android")
-        val imgs = mutableListOf<ByteArray>()
+        val imgs = mutableListOf<Pic>(); val grey = gray(ctx)
         val text = when (kind) {
-            "pdf" -> pdfText(ctx, uri, fa, imgs)
+            "pdf" -> pdfText(ctx, uri, fa, imgs, grey)
             else -> {
                 val raw = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalArgumentException("cannot read the file")
                 if (raw.size > 4 * 1024 * 1024) throw IllegalArgumentException("the file is over 4 MB")
@@ -74,7 +79,7 @@ object Docs {
                 if (kind == "md") {
                     val got = JSONArray()
                     val urls = JSONArray(fa.callAttr("md_images", s).toString()).let { a -> (0 until a.length()).map { a.getString(it) } }
-                    for (u in urls.take(16)) { if (imgs.size >= MAX) break; val b = try { fetch(u) } catch (_: Exception) { null } ?: continue; encode(fa, b)?.let { imgs.add(it); got.put(u) } }
+                    for (u in urls.take(16)) { if (imgs.size >= MAX) break; val b = try { fetch(u) } catch (_: Exception) { null } ?: continue; encode(fa, b, grey)?.let { imgs.add(it); got.put(u) } }
                     fa.callAttr("md_text", s, got.toString()).toString()
                 } else s
             }
@@ -88,7 +93,7 @@ object Docs {
             while (docs.size >= MAX) docs = docs.dropLast(1)                                      // the oldest
             val slot = (0 until MAX).first { s -> docs.none { it.slot == s } }
             file(ctx, slot).writeBytes(bytes); dropImages(ctx, slot)
-            imgs.forEachIndexed { i, b -> image(ctx, slot, i + 1).writeBytes(b) }
+            imgs.forEachIndexed { i, b -> image(ctx, slot, i + 1).writeBytes(b.fit); b.zoom?.let { zoom(ctx, slot, i + 1).writeBytes(it) } }
             save(ctx, listOf(Doc(slot, kind, title, bytes.size, System.currentTimeMillis(), imgs.size)) + docs)
             pending(ctx, slot, true)
         }
@@ -120,23 +125,72 @@ object Docs {
         var k = 1; while (o.outWidth / (k * 2) >= 472 && o.outHeight / (k * 2) >= 600) k *= 2              // no more pixels than twice the watch's
         return BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = k })
     }
-    /** a picture as a watch image (docsfile.img_encode): the white margins cut off, fitted in 236 x 300, as greys on white */
-    private fun encode(fa: PyObject, src: Bitmap): ByteArray? {
+    /** a picture as watch images (docsfile.img_pack): the white margins cut off, fitted in 236 x 300, and at twice that (472 x 600) when the picture has the pixels for it.
+     *  Both in the same 16 colours, chosen for the picture (a median cut, then a few rounds of k-means), with Floyd-Steinberg dithering; in grey, 16 greys */
+    private fun encode(fa: PyObject, src: Bitmap, grey: Boolean): Pic? {
         val w0 = src.width; val h0 = src.height; if (w0 < 8 || h0 < 8) return null
         val px = IntArray(w0 * h0); src.getPixels(px, 0, w0, 0, 0, w0, h0)
-        fun lum(c: Int): Int { val a = Color.alpha(c); val l = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000; return (l * a + 255 * (255 - a)) / 255 }
+        for (i in px.indices) px[i] = flat(px[i])
         var x0 = w0; var y0 = h0; var x1 = -1; var y1 = -1
         for (y in 0 until h0) for (x in 0 until w0) if (lum(px[y * w0 + x]) < 240) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
         if (x1 < 0) return null                                                                    // all white
         x0 = maxOf(0, x0 - 4); y0 = maxOf(0, y0 - 4); x1 = minOf(w0 - 1, x1 + 4); y1 = minOf(h0 - 1, y1 + 4)
         val cw = x1 - x0 + 1; val ch = y1 - y0 + 1
-        val sc = minOf(236f / cw, 300f / ch); val w = maxOf(1, minOf(236, (cw * sc).toInt())); val h = maxOf(1, minOf(300, (ch * sc).toInt()))
-        val crop = Bitmap.createBitmap(src, x0, y0, cw, ch); val fit = Bitmap.createScaledBitmap(crop, w, h, true)
-        val q = IntArray(w * h); fit.getPixels(q, 0, w, 0, 0, w, h)
-        val gray = ByteArray(w * h) { lum(q[it]).toByte() }
-        return fa.callAttr("img_encode", w, h, gray).toJava(ByteArray::class.java)
+        val crop = Bitmap.createBitmap(src, x0, y0, cw, ch)
+        val sc = minOf(236f / cw, 300f / ch, 3f); val w = maxOf(1, minOf(236, (cw * sc).toInt())); val h = maxOf(1, minOf(300, (ch * sc).toInt()))
+        val zs = minOf(472f / cw, 600f / ch, 1f); val zw = minOf(472, (cw * zs).toInt()); val zh = minOf(600, (ch * zs).toInt())
+        val big = zw >= w * 3 / 2 || zh >= h * 3 / 2                                               // a zoom only when it shows more
+        fun pixels(bw: Int, bh: Int): IntArray { val b = Bitmap.createScaledBitmap(crop, bw, bh, true); val q = IntArray(bw * bh); b.getPixels(q, 0, bw, 0, 0, bw, bh); for (i in q.indices) q[i] = flat(q[i]); return q }
+        val fit = pixels(w, h); val zp = if (big) pixels(zw, zh) else null
+        val pal = if (grey) IntArray(16) { Color.rgb(it * 17, it * 17, it * 17) } else palette(zp ?: fit)
+        val pb = ByteArray(48).also { b -> for (i in 0 until 16) { b[3 * i] = Color.red(pal[i]).toByte(); b[3 * i + 1] = Color.green(pal[i]).toByte(); b[3 * i + 2] = Color.blue(pal[i]).toByte() } }
+        val f = fa.callAttr("img_pack", w, h, pb, dither(fit, w, h, pal), false).toJava(ByteArray::class.java)
+        val z = zp?.let { fa.callAttr("img_pack", zw, zh, pb, dither(it, zw, zh, pal), true).toJava(ByteArray::class.java) }
+        return Pic(f, z)
     }
-    private fun pdfText(ctx: Context, uri: Uri, fa: PyObject, imgs: MutableList<ByteArray>): String {
+    private fun lum(c: Int) = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
+    private fun flat(c: Int): Int {                                                                // on white
+        val a = Color.alpha(c); if (a == 255) return c
+        return Color.rgb((Color.red(c) * a + 255 * (255 - a)) / 255, (Color.green(c) * a + 255 * (255 - a)) / 255, (Color.blue(c) * a + 255 * (255 - a)) / 255)
+    }
+    private fun d2(c: Int, r: Int, g: Int, b: Int): Int { val dr = Color.red(c) - r; val dg = Color.green(c) - g; val db = Color.blue(c) - b; return 3 * dr * dr + 4 * dg * dg + 2 * db * db }
+    /** 16 colours for a picture: a median cut of a sample of its pixels, refined by k-means */
+    private fun palette(px: IntArray): IntArray {
+        val step = maxOf(1, px.size / 30000); val sm = IntArray(px.size / step) { px[it * step] }
+        val boxes = mutableListOf(sm.toMutableList())
+        fun ch(c: Int, k: Int) = when (k) { 0 -> Color.red(c); 1 -> Color.green(c); else -> Color.blue(c) }
+        fun range(b: List<Int>): Pair<Int, Int> { var best = 0; var bk = 0; for (k in 0..2) { var lo = 255; var hi = 0; for (c in b) { val v = ch(c, k); if (v < lo) lo = v; if (v > hi) hi = v }; if (hi - lo > best) { best = hi - lo; bk = k } }; return best to bk }
+        while (boxes.size < 16) {
+            val ranked = boxes.filter { it.size > 1 }.map { it to range(it) }.filter { it.second.first > 0 }.maxByOrNull { it.second.first.toLong() * it.first.size } ?: break
+            val (b, r) = ranked; b.sortBy { ch(it, r.second) }
+            boxes.remove(b); boxes.add(b.subList(0, b.size / 2).toMutableList()); boxes.add(b.subList(b.size / 2, b.size).toMutableList())
+        }
+        var cent = boxes.map { b -> Color.rgb(b.sumOf { Color.red(it) } / b.size, b.sumOf { Color.green(it) } / b.size, b.sumOf { Color.blue(it) } / b.size) }.toIntArray()
+        repeat(4) {
+            val sr = LongArray(cent.size); val sg = LongArray(cent.size); val sb = LongArray(cent.size); val n = IntArray(cent.size)
+            for (c in sm) { val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c); var bi = 0; var bd = Int.MAX_VALUE
+                for (i in cent.indices) { val d = d2(cent[i], r, g, b); if (d < bd) { bd = d; bi = i } }
+                sr[bi] += r.toLong(); sg[bi] += g.toLong(); sb[bi] += b.toLong(); n[bi]++ }
+            cent = IntArray(cent.size) { i -> if (n[i] == 0) cent[i] else Color.rgb((sr[i] / n[i]).toInt(), (sg[i] / n[i]).toInt(), (sb[i] / n[i]).toInt()) }
+        }
+        return IntArray(16) { if (it < cent.size) cent[it] else cent[0] }                           // a picture of few colours: the rest repeat one
+    }
+    /** a colour number a pixel, Floyd-Steinberg */
+    private fun dither(px: IntArray, w: Int, h: Int, pal: IntArray): ByteArray {
+        val e = FloatArray(px.size * 3); for (i in px.indices) { e[3 * i] = Color.red(px[i]).toFloat(); e[3 * i + 1] = Color.green(px[i]).toFloat(); e[3 * i + 2] = Color.blue(px[i]).toFloat() }
+        val out = ByteArray(px.size)
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x; val r = e[3 * i].coerceIn(0f, 255f).toInt(); val g = e[3 * i + 1].coerceIn(0f, 255f).toInt(); val b = e[3 * i + 2].coerceIn(0f, 255f).toInt()
+            var bi = 0; var bd = Int.MAX_VALUE; for (k in 0 until 16) { val d = d2(pal[k], r, g, b); if (d < bd) { bd = d; bi = k } }
+            out[i] = bi.toByte()
+            val er = e[3 * i] - Color.red(pal[bi]); val eg = e[3 * i + 1] - Color.green(pal[bi]); val eb = e[3 * i + 2] - Color.blue(pal[bi])
+            fun add(j: Int, f: Float) { e[3 * j] += er * f; e[3 * j + 1] += eg * f; e[3 * j + 2] += eb * f }
+            if (x + 1 < w) add(i + 1, 7f / 16)
+            if (y + 1 < h) { if (x > 0) add(i + w - 1, 3f / 16); add(i + w, 5f / 16); if (x + 1 < w) add(i + w + 1, 1f / 16) }
+        }
+        return out
+    }
+    private fun pdfText(ctx: Context, uri: Uri, fa: PyObject, imgs: MutableList<Pic>, grey: Boolean): String {
         if (Build.VERSION.SDK_INT < 35) throw IllegalArgumentException("reading a PDF's text needs Android 15")
         val tmp = File(ctx.cacheDir, "share.pdf")
         try {
@@ -149,8 +203,8 @@ object Docs {
                     val sb = StringBuilder()
                     for (i in texts.indices) {
                         val img = if (i in pics) r.openPage(i).use { p ->
-                            val sc = minOf(472f / p.width, 600f / p.height); val bm = Bitmap.createBitmap(maxOf(1, (p.width * sc).toInt()), maxOf(1, (p.height * sc).toInt()), Bitmap.Config.ARGB_8888)
-                            bm.eraseColor(Color.WHITE); p.render(bm, null, Matrix().apply { setScale(sc, sc) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); encode(fa, bm)
+                            val sc = minOf(708f / p.width, 900f / p.height); val bm = Bitmap.createBitmap(maxOf(1, (p.width * sc).toInt()), maxOf(1, (p.height * sc).toInt()), Bitmap.Config.ARGB_8888)
+                            bm.eraseColor(Color.WHITE); p.render(bm, null, Matrix().apply { setScale(sc, sc) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); encode(fa, bm, grey)
                         } else null
                         if (img != null) imgs.add(img)
                         val t = texts[i]; if (t.isEmpty() && img == null) continue
@@ -177,7 +231,8 @@ object Docs {
         prefs(ctx).edit().putString("docs_pending", left.joinToString(",")).putString("docs_shown", shown.joinToString(",")).putLong("docs_seq", seq).putBoolean("docs_dirty", false).apply()
     }
     fun json(ctx: Context): String = JSONArray(list.value.map { JSONObject().put("slot", it.slot).put("kind", it.kind).put("title", it.title).put("size", it.size).put("path", file(ctx, it.slot).absolutePath)
-        .put("images", JSONArray((1..it.images).map { n -> image(ctx, it.slot, n).absolutePath })) }).toString()
+        .put("images", JSONArray((1..it.images).map { n -> image(ctx, it.slot, n).absolutePath }))
+        .put("zooms", JSONArray((1..it.images).map { n -> zoom(ctx, it.slot, n).let { f -> if (f.exists()) f.absolutePath else "" } })) }).toString()
 }
 
 /** writes the documents to the watch on a thread of its own, a moment after a change; never while the app's own operation runs, and not at the same time as the chat sync */

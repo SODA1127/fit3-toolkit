@@ -284,5 +284,6 @@
     <string name="docs_failed">Not sent: %1$s</string>
     <string name="docs_waiting">Not sent yet</string>
     <string name="docs_added">%1$d document(s) added; sending to the watch</string>
+    <string name="docs_gray">Images in grey (smoother for photos; for files added after)</string>
     <string name="docs_add_failed">Not added: %1$s</string>
 </resources>

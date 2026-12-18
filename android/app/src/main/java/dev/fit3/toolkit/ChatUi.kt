@@ -121,6 +121,8 @@ fun DocsSection(ok: Boolean) {
         else -> stringResource(R.string.docs_waiting)
     }, style = MaterialTheme.typography.bodySmall, color = if (kind == "error") MaterialTheme.colorScheme.error else muted)
     note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
+    var grey by remember { mutableStateOf(Docs.gray(ctx)) }
+    SwitchRow(stringResource(R.string.docs_gray), grey, { v -> grey = v; Docs.setGray(ctx, v) })
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SecondaryButton({ note = null; pick.launch(arrayOf("application/pdf", "text/*", "application/octet-stream")) }) { Text(stringResource(R.string.docs_pick)) }
         if (docs.isNotEmpty()) TextButton({ DocsSync.kick(ctx) }, Modifier.heightIn(min = 48.dp), enabled = ok && kind != "sending") { Text(stringResource(R.string.docs_send)) }

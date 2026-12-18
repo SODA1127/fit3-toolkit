@@ -26,7 +26,8 @@ typedef struct { u32 size, off; } DocPos;                        /* a slot's pla
 typedef struct {
     Kb kb;
     lv_obj_t *root, *title, *page, *row[DX_MAX], *prev, *next, *iv; int pimg;     /* iv: the image open over the page; pimg: the first image the page marks */
-    u8 *ibuf; Icon dsc;
+    u8 *ibuf; Icon dsc[32]; u32 di; int lp;                      /* dsc: a new one for each image shown (LVGL may keep an image's colours and size by its address) */                                  /* lp: a long press turned the page, the click after it does not */
+    int inum, zoomed, hasz; u32 zw, zh, zx, zy; lv_obj_t *zone[9];   /* the image open: its number, zoomed in, its zoom image's size and the part shown */
     lv_timer_t *timer;
     const void *lf; u32 lfont[8];
     u8 idx[DX_IDX_MAX]; u32 idx_n, seq, poll_t; int docs;        /* docs.bin as last read (docs < 0: none or damaged) */
@@ -167,49 +168,118 @@ static void docs_open_cb(lv_event_t *e) {
 }
 static void docs_turn_cb(lv_event_t *e) {
     Docs *s = (Docs *)lv_event_get_user_data(e); lv_obj_t *t = lv_event_get_target(e);
-    if (lv_event_get_code(e) != EV_CLICKED || s->cur < 0) return;
+    u32 code = lv_event_get_code(e);
+    if (s->cur < 0) return;
+    if (code == EV_PRESSED) { s->lp = 0; return; }
+    if (code == EV_LONG_PRESSED) {                               /* held: the first page (left) or the last (right) */
+        s->lp = 1;
+        if (t == s->prev && s->off) { s->off = 0; s->np = 0; }
+        else if (t == s->next && s->end < s->d.size) { s->off = docs_back_from(s, s->d.size); s->np = 0; }
+        else { motor_once(4, 1); return; }
+        motor_once(2, 1); docs_page(s); return;
+    }
+    if (code != EV_CLICKED || s->lp) return;
     if (t == s->next && s->end < s->d.size) { if (s->np < MAXP) s->starts[s->np++] = s->off; else { for (u32 i = 1; i < MAXP; i++) s->starts[i - 1] = s->starts[i]; s->starts[MAXP - 1] = s->off; } s->off = s->end; }
     else if (t == s->prev && s->off) s->off = s->np ? s->starts[--s->np] : docs_back_from(s, s->off);
     else { motor_once(4, 1); return; }                           /* the first or the last page */
     motor_once(1, 1); docs_page(s);
 }
-/* image n of the open document over the page: read whole when the memory is there, else every other row and pixel (half the size, a quarter of the bytes) */
-static void docs_img_close(Docs *s) { if (s->iv) lv_obj_del(s->iv); s->iv = 0; if (s->ibuf) app_free(s->ibuf); s->ibuf = 0; }
-static void docs_img_tap(lv_event_t *e) { Docs *s = (Docs *)lv_event_get_user_data(e); if (lv_event_get_code(e) == EV_CLICKED) docs_img_close(s); }
-static void docs_img(Docs *s, int n) {
-    docs_img_close(s);
-    s->iv = mk_box(s->root, 0, 0, SCREEN_W, SCREEN_H, 0, C_BLACK); lv_obj_add_event_cb(s->iv, docs_img_tap, 0, s);
-    char path[24], *p = put(path, "/user/di"); p = putn(p, s->d.slot, 1); p = put(p, "_"); putn(p, (u32)n, 1);
-    p = path; while (*p) p++; put(p, ".bin");
-    const char *err = 0; i32 fd = f_open(path, "r"); u8 h[8];
-    u32 w = 0, hgt = 0;
-    if (fd < 0 || f_read(fd, h, 8) != 8 || dx_u32(h) != 0x314d4944u) err = "No image";        /* "DIM1" */
-    else { w = dx_u16(h + 4); hgt = dx_u16(h + 6); if (!w || !hgt || w > DX_IMG_W || hgt > DX_IMG_H) err = "Bad image"; }
-    if (!err) {
-        u32 st = (w + 1) / 2, size = 64 + hgt * st, half = 0;
-        s->ibuf = (u8 *)app_malloc(size);
-        if (!s->ibuf) { half = 1; w = (w + 1) / 2; size = 64 + ((hgt + 1) / 2) * ((w + 1) / 2); s->ibuf = (u8 *)app_malloc(size); }
+/* image n of the open document over the page: read whole when the memory is there, else every other row and pixel (half the size, a quarter of the bytes).
+ * A 3 x 3 grid of see-through zones over it: a tap on one zooms in there, on the zoom image (twice the size, from the phone, /user/dz<slot>_<n>.bin) of which only the part
+ * shown is read, the size of the image; zoomed in, a tap on an outer zone moves that way by half a screen, on the middle one zooms out. Back zooms out, then closes */
+static void docs_img_close(Docs *s) { if (s->iv) lv_obj_del(s->iv); s->iv = 0; if (s->ibuf) app_free(s->ibuf); s->ibuf = 0; s->zoomed = 0; }
+static void docs_zone_cb(lv_event_t *e);
+static i32 docs_img_open(Docs *s, char dz, u8 *h) {
+    char path[24], *p = put(path, dz ? "/user/dz" : "/user/di"); p = putn(p, s->d.slot, 1); p = put(p, "_"); p = putn(p, (u32)s->inum, 1); put(p, ".bin");
+    i32 fd = f_open(path, "r");
+    if (fd >= 0 && (f_read(fd, h, 8) != 8 || dx_u32(h) != 0x314d4944u)) { f_close(fd); fd = -1; }       /* "DIM1" */
+    return fd;
+}
+static u32 docs_read_n(i32 fd, u8 *b, u32 n) { u32 got = 0; while (got < n) { i32 r = f_read(fd, b + got, n - got); if (r <= 0) break; got += (u32)r; } return got; }
+static const char *docs_img_fit(Docs *s, u32 *pw, u32 *ph) {
+    u8 h[8]; i32 fd = docs_img_open(s, 0, h); if (fd < 0) return "No image";
+    const char *err = 0; u32 w = dx_u16(h + 4), hgt = dx_u16(h + 6);
+    if (!w || !hgt || w > DX_IMG_W || hgt > DX_IMG_H) err = "Bad image";
+    else {
+        u32 st = (w + 1) / 2, half = 0;
+        s->ibuf = (u8 *)app_malloc(64 + hgt * st);
+        if (!s->ibuf) { half = 1; w = (w + 1) / 2; s->ibuf = (u8 *)app_malloc(64 + ((hgt + 1) / 2) * ((w + 1) / 2)); }
         if (!s->ibuf) err = "Not enough memory";
-        else if (f_read(fd, s->ibuf, 64) != 64) err = "Bad image";
-        else if (!half) { u32 got = 0; while (got < hgt * st) { i32 r = f_read(fd, s->ibuf + 64 + got, hgt * st - got); if (r <= 0) break; got += (u32)r; } if (got != hgt * st) err = "Bad image"; }
+        else if (docs_read_n(fd, s->ibuf, 64) != 64) err = "Bad image";
+        else if (!half) { if (docs_read_n(fd, s->ibuf + 64, hgt * st) != hgt * st) err = "Bad image"; }
         else {
-            u8 row[DX_IMG_W / 2 + 1]; u32 w2 = w, st2 = (w2 + 1) / 2, y2 = 0;
-            for (u32 y = 0; y < hgt && !err; y++) {
-                u32 got = 0; while (got < st) { i32 r = f_read(fd, row + got, st - got); if (r <= 0) break; got += (u32)r; }
-                if (got != st) { err = "Bad image"; break; }
+            u8 row[DX_IMG_W / 2 + 1]; u32 st2 = (w + 1) / 2, y2 = 0;
+            for (u32 y = 0; y < hgt; y++) {
+                if (docs_read_n(fd, row, st) != st) { err = "Bad image"; break; }
                 if (y & 1) continue;
                 u8 *o = s->ibuf + 64 + y2++ * st2; fill8(o, 0, st2);
-                for (u32 x = 0; x < w2; x++) { u8 v = row[x] >> 4; o[x / 2] |= (u8)((x & 1) ? v : v << 4); }      /* every other pixel: the high nibble of each byte */
+                for (u32 x = 0; x < w; x++) { u8 v = row[x] >> 4; o[x / 2] |= (u8)((x & 1) ? v : v << 4); }      /* every other pixel: the high nibble of each byte */
             }
             hgt = y2;
         }
     }
-    if (fd >= 0) f_close(fd);
-    if (err) { if (s->ibuf) app_free(s->ibuf); s->ibuf = 0; mk_text(s->iv, 0, 180, SCREEN_W, FT_SMALL, C_MUTED, ALIGN_CENTER, err); motor_once(4, 1); return; }
-    s->dsc.hdr = ICON_HDR_I4(w, hgt); s->dsc.data_size = 64 + hgt * ((w + 1) / 2); s->dsc.data = s->ibuf; s->dsc.pad = 0;
-    lv_obj_t *im = lv_img_create(s->iv); lv_img_set_src(im, &s->dsc); lv_obj_set_pos(im, (SCREEN_W - (i32)w) / 2, (SCREEN_H - (i32)hgt) / 2);
-    char c[24]; p = put(c, "Image "); p = putn(p, (u32)n, 1); p = put(p, " of "); putn(p, s->d.nimg, 1);
+    f_close(fd); *pw = w; *ph = hgt; return err;
+}
+#define ZWIN_W(s) ((s)->zw < DX_IMG_W ? (s)->zw : DX_IMG_W)
+#define ZWIN_H(s) ((s)->zh < DX_IMG_H ? (s)->zh : DX_IMG_H)
+static const char *docs_img_zoom(Docs *s, u32 *pw, u32 *ph) {
+    u8 h[8]; i32 fd = docs_img_open(s, 1, h); if (fd < 0) return "No zoom";
+    const char *err = 0; u32 bw = dx_u16(h + 4), bh = dx_u16(h + 6), w = ZWIN_W(s), hgt = ZWIN_H(s), st = (bw + 1) / 2, wst = (w + 1) / 2;
+    if (bw != s->zw || bh != s->zh) err = "Bad image";
+    else if (!(s->ibuf = (u8 *)app_malloc(64 + hgt * wst))) err = "Not enough memory";
+    else if (docs_read_n(fd, s->ibuf, 64) != 64) err = "Bad image";
+    else {
+        u8 row[DX_IMG_W + 1];                                   /* a row of the zoom image: 472 pixels at most */
+        for (u32 y = 0; y < s->zy + hgt; y++) {
+            if (docs_read_n(fd, row, st) != st) { err = "Bad image"; break; }
+            if (y >= s->zy) mcopy(s->ibuf + 64 + (y - s->zy) * wst, row + s->zx / 2, wst);
+        }
+    }
+    f_close(fd); *pw = w; *ph = hgt; return err;
+}
+static void docs_img_show(Docs *s) {
+    if (s->ibuf) { app_free(s->ibuf); s->ibuf = 0; }
+    if (s->iv) lv_obj_clean(s->iv); else s->iv = mk_box(s->root, 0, 0, SCREEN_W, SCREEN_H, 0, C_BLACK);
+    u32 w = 0, hgt = 0; const char *err = s->zoomed ? docs_img_zoom(s, &w, &hgt) : docs_img_fit(s, &w, &hgt);
+    if (err) { if (s->ibuf) app_free(s->ibuf); s->ibuf = 0; mk_text(s->iv, 0, 180, SCREEN_W, FT_SMALL, C_MUTED, ALIGN_CENTER, err); motor_once(4, 1); s->zoomed = 0; return; }
+    Icon *d = &s->dsc[s->di = (s->di + 1) & 31];
+    d->hdr = ICON_HDR_I4(w, hgt); d->data_size = 64 + hgt * ((w + 1) / 2); d->data = s->ibuf; d->pad = 0;
+    lv_obj_t *im = lv_img_create(s->iv); lv_img_set_src(im, d); lv_obj_set_pos(im, (SCREEN_W - (i32)w) / 2, (SCREEN_H - (i32)hgt) / 2);
+    char c[32], *p;
+    if (s->zoomed) p = put(c, "2x  (middle: back)"); else { p = put(c, "Image "); p = putn(p, (u32)s->inum, 1); p = put(p, " of "); putn(p, s->d.nimg, 1); }
     mk_text(s->iv, 0, 10, SCREEN_W, FT_SMALL, C_MUTED, ALIGN_CENTER, c);
+    if (!s->zoomed) mk_text(s->iv, 0, SCREEN_H - 40, SCREEN_W, FT_SMALL, C_MUTED, ALIGN_CENTER, s->hasz ? "Tap a part to zoom" : "Tap to close");
+    for (int k = 0; k < 9; k++) {                                /* over everything, see-through */
+        s->zone[k] = mk_box(s->iv, (k % 3) * SCREEN_W / 3, (k / 3) * SCREEN_H / 3, SCREEN_W / 3 + 1, SCREEN_H / 3 + 1, 0, C_BLACK);
+        set_bg_opa(s->zone[k], 0); lv_obj_add_event_cb(s->zone[k], docs_zone_cb, 0, s);
+    }
+}
+static u32 docs_clamp(i32 v, u32 max) { return v < 0 ? 0 : (u32)v > max ? max : (u32)v; }
+static void docs_zone_cb(lv_event_t *e) {
+    Docs *s = (Docs *)lv_event_get_user_data(e); lv_obj_t *t = lv_event_get_target(e);
+    if (lv_event_get_code(e) != EV_CLICKED || !s->iv) return;
+    int k = 0; while (k < 9 && s->zone[k] != t) k++;
+    if (k == 9) return;
+    i32 c = k % 3, r = k / 3; u32 ww = ZWIN_W(s), wh = ZWIN_H(s), mx = s->zw - ww, my = s->zh - wh;
+    if (!s->zoomed) {
+        if (!s->hasz) { docs_img_close(s); return; }
+        /* the middle of the zone, as a place on the zoom image: the fitted image is the whole zoom image at half the size, centred */
+        i32 fw = (i32)(s->zw / 2), fh = (i32)(s->zh / 2), ox = (SCREEN_W - fw) / 2, oy = (SCREEN_H - fh) / 2;
+        i32 px = ((2 * c + 1) * SCREEN_W / 6 - ox) * 2, py = ((2 * r + 1) * SCREEN_H / 6 - oy) * 2;
+        s->zx = docs_clamp(px - (i32)ww / 2, mx) & ~1u; s->zy = docs_clamp(py - (i32)wh / 2, my); s->zoomed = 1;
+    } else if (k == 4) s->zoomed = 0;
+    else {
+        u32 x = docs_clamp((i32)s->zx + (c - 1) * (i32)ww / 2, mx) & ~1u, y = docs_clamp((i32)s->zy + (r - 1) * (i32)wh / 2, my);
+        if (x == s->zx && y == s->zy) { motor_once(4, 1); return; }   /* already at that edge */
+        s->zx = x; s->zy = y;
+    }
+    motor_once(1, 1); docs_img_show(s);
+}
+static void docs_img(Docs *s, int n) {
+    docs_img_close(s); s->inum = n;
+    u8 h[8]; i32 fd = docs_img_open(s, 1, h); s->hasz = fd >= 0;
+    if (fd >= 0) { s->zw = dx_u16(h + 4); s->zh = dx_u16(h + 6); f_close(fd); if (!s->zw || !s->zh || s->zw > 2 * DX_IMG_W || s->zh > 2 * DX_IMG_H) s->hasz = 0; }
+    docs_img_show(s);
 }
 static void docs_img_cb(lv_event_t *e) {
     Docs *s = (Docs *)lv_event_get_user_data(e);
@@ -236,6 +306,7 @@ static void *docs_create(lv_obj_t *root) {
 }
 static int docs_back(void *st) {
     Docs *s = (Docs *)st;
+    if (s->iv && s->zoomed) { s->zoomed = 0; docs_img_show(s); return 1; }
     if (s->iv) { docs_img_close(s); return 1; }
     if (s->cur >= 0) { docs_load(s); docs_list(s); return 1; }
     return 0;
