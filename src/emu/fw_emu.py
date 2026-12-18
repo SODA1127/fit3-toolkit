@@ -108,8 +108,8 @@ class FwEmu:
         return True
 
     def seed_text_functions(self):
-        """The firmware keeps its UTF-8 helpers in .data function pointers (lv_txt: next at 0x200fd858, prev at 0x200fd85c, get_length at 0x200fd864);
-        we do not run the C runtime start-up that fills .data, so install Python versions (UTF-8) at those three slots."""
+        """The firmware keeps its UTF-8 helpers in .data function pointers (lv_txt: next at 0x200fd858, prev at 0x200fd85c, get_length at 0x200fd864, byte offset of a character 0x200fd850, character of a byte offset 0x200fd854);
+        we do not run the C runtime start-up that fills .data, so install Python versions (UTF-8) at those slots."""
         def nxt(e):
             txt, ip = e.arg(0), e.arg(1); i = e.u32(ip) if ip else 0; b = e.u8(txt + i)
             n = 1 if b < 0x80 else 2 if b >> 5 == 6 else 3 if b >> 4 == 14 else 4
@@ -122,7 +122,20 @@ class FwEmu:
             while i > 0 and (e.u8(txt + i) & 0xC0) == 0x80: i -= 1
             e.w32(ip, i); b = e.u8(txt + i); n = 1 if b < 0x80 else 2 if b >> 5 == 6 else 3 if b >> 4 == 14 else 4
             return ord(e.read(txt + i, n).decode("utf-8", "replace")[0])
-        for slot, addr, fn in ((0x200fd858, 0x20000400, nxt), (0x200fd85c, 0x20000420, prev), (0x200fd864, 0x20000410, length)):
+        def size(t, i): b = e_.u8(t + i); return 1 if b < 0x80 else 2 if b >> 5 == 6 else 3 if b >> 4 == 14 else 4
+        def byte_id(e):                                 # (txt, character index) -> byte offset: lv_label's "..." mode (lv_label_refr_text reads 0x200fd850 with get_length, next and prev)
+            txt, k = e.arg(0), e.arg(1); i = 0
+            for _ in range(k):
+                if not e.u8(txt + i): break
+                i += size(txt, i)
+            return i
+        def char_id(e):                                 # (txt, byte offset) -> character index
+            txt, off = e.arg(0), e.arg(1); i = k = 0
+            while i < off and e.u8(txt + i): i += size(txt, i); k += 1
+            return k
+        e_ = self
+        for slot, addr, fn in ((0x200fd858, 0x20000400, nxt), (0x200fd85c, 0x20000420, prev), (0x200fd864, 0x20000410, length), (0x200fd850, 0x20000430, byte_id), (0x200fd854, 0x20000440, char_id),
+                                (0x200fd860, 0x20000450, lambda e: size(e.arg(0), 0)), (0x200fd868, 0x20000460, length)):     # 0x860: bytes of the character at txt; 0x868: as screenshot.py
             self.hook(addr, fn); self.w32(slot, addr | 1)
 
     def trace(self, n=64):

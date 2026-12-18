@@ -58,7 +58,7 @@ class Screen:
         return 0
     def seed_txt(self):
         """The firmware's UTF-8 helpers of lv_txt live in a table of function pointers in .data (0x200fd848..0x200fd868) that the C start-up fills on the watch and the emulator does not run.
-        We install Python versions; read from how the firmware calls them: 0x858 next(text, &i), 0x85c prev(text, &i), 0x860 size(text) (compared with 1), 0x864 length(text), 0x850/0x854 conversions of a code point; 0x868 is used by two rarely used functions and gets the length as well. self.txt_log counts the calls."""
+        We install Python versions; read from how the firmware calls them: 0x858 next(text, &i), 0x85c prev(text, &i), 0x860 size(text) (compared with 1), 0x864 length(text), 0x850 byte offset of a character index (text, n), 0x854 character index of a byte offset; 0x868 is used by two rarely used functions and gets the length as well. self.txt_log counts the calls."""
         e = self.e; self.txt_log = {}
         def dec(txt, i):                                    # the character that starts at byte i and its length
             b = e.u8(txt + i); n = 1 if b < 0x80 else 2 if b >> 5 == 6 else 3 if b >> 4 == 14 else 4
@@ -85,7 +85,7 @@ class Screen:
             while i < off: i += dec(txt, i)[1]; k += 1
             return k
         def ident(em): return em.arg(0)                     # unicode <-> encoded: UTF-8 is its own encoding for ASCII, which is all our screens use
-        table = {0x850: ident, 0x854: ident, 0x858: f_next, 0x85c: f_prev, 0x860: f_size, 0x864: f_len, 0x868: f_len}
+        table = {0x850: f_byte_id, 0x854: f_char_id, 0x858: f_next, 0x85c: f_prev, 0x860: f_size, 0x864: f_len, 0x868: f_len}     # 0x850/0x854: see fw_emu.seed_text_functions
         for off, fn in table.items():
             slot = 0x200fd000 + off; addr = 0x20000600 + (off - 0x848) * 0x10
             def wrap(fn, off): 
