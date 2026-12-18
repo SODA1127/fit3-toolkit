@@ -3,7 +3,7 @@
 one function per operation of the toolkit (the same library calls the command-line tools use). `bt` objects only need: connect(addr, channel), write(bytes), read(max, timeout_ms) -> bytes | None (timeout) | empty (closed), close()."""
 import hashlib, json, os, socket, struct
 import lvlang, lvres
-import f3_link as L, f3_flash as F, f3x_install as I, f3_pull as P, f3x, f3_stock as S, fwd, build_package as B, validate_fwd
+import f3_link as L, f3_flash as F, f3x_install as I, f3_pull as P, f3x, f3_stock as S, fwd, build_package as B, validate_fwd, chat_sync as CS
 
 
 class AndroidSocket:
@@ -153,3 +153,9 @@ def build_package(stock_path, loader, icon, manifest_json, variant_id, bluetooth
     try: validate_fwd.validate_data(data, os.path.basename(out_path), lambda m: None)
     except validate_fwd.Invalid as e: raise L.Error("the result did not validate: %s" % e)
     sha = hashlib.sha256(data).hexdigest(); say("built %d bytes, every checksum and the stock updater checked, sha256 %s" % (len(data), sha)); return sha
+
+
+def chat_sync(addr, adapter, rooms_json, seq, ack, write):
+    """the Chat app's files (src/device/chat_sync.py): writes the rooms unless write is False, reads the replies typed on the watch. -> JSON [[id, room key, text], ...]
+    No log file: it runs every few seconds while a chat is active, and the messages are private"""
+    return json.dumps(CS.sync(connector(addr, adapter), F.Journal(None, lambda m: None), json.loads(rooms_json), int(seq), int(ack), bool(write)))

@@ -56,6 +56,7 @@ object Ops {
     private var slotsJson: String? = null
     @Volatile var pending: (() -> Unit)? = null     // set by the UI, run once by OpService (a foreground service, so the system keeps the process alive)
     private val sink = Sink()
+    val bluetooth = Any()                            // one talk with the watch at a time: an operation waits for a chat sync to end (Chat.kt), a chat sync skips while an operation runs
 
     private fun mod(ctx: Context): PyObject {
         if (!Python.isStarted()) Python.start(AndroidPlatform(ctx.applicationContext))
@@ -70,7 +71,7 @@ object Ops {
     /** runs `fn` and turns any failure (Python's f3_link.Error included) into a Failed state */
     fun guard(kind: OpKind, subject: String? = null, fn: () -> Unit) {
         busy.value = true; progress.value = null; state.value = OpState.Running(kind, subject)
-        try { fn(); state.value = OpState.Done(kind) } catch (e: Exception) { sink.line("ERROR: ${e.message}"); state.value = OpState.Failed(kind, e.message?.lineSequence()?.firstOrNull()?.take(300) ?: "", subject) } finally { busy.value = false }
+        try { synchronized(bluetooth) { fn() }; state.value = OpState.Done(kind) } catch (e: Exception) { sink.line("ERROR: ${e.message}"); state.value = OpState.Failed(kind, e.message?.lineSequence()?.firstOrNull()?.take(300) ?: "", subject) } finally { busy.value = false }
     }
 
     fun listSlots(ctx: Context, addr: String) = guard(OpKind.ListApps) { slots.value = mod(ctx).callAttr("list_slots", addr, adapter(ctx), sink, logDir(ctx)).asList().map { it.toString() } }

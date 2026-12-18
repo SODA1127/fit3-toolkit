@@ -75,6 +75,8 @@ fun Apps(addr: String, setAddr: (String) -> Unit, ok: Boolean, busy: Boolean, on
         }
     }
 
+    ChatSection(ok)
+
     Heading(stringResource(R.string.apps_own))
     Text(stringResource(R.string.apps_own_body), style = MaterialTheme.typography.bodySmall, color = muted)
     SecondaryButton({ pick.launch(arrayOf("*/*")) }, enabled = !busy) { Text(stringResource(R.string.apps_choose_f3x)) }

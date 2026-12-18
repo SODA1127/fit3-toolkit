@@ -247,4 +247,19 @@
     <string name="upd_auto_caption">Off by default: nothing is sent to GitHub until you turn it on or press Check.</string>
     <string name="upd_banner">Update %1$s is available</string>
     <string name="upd_banner_go">Open</string>
+    <string name="chat_title">Chat on the watch</string>
+    <string name="chat_body">The Chat app on the watch (chat.f3x) shows the KakaoTalk rooms of your notifications with their last messages, and sends the replies you type there through the notification\'s Reply. Only messages that arrived as notifications are known. The chats are written to the watch as a plain file: with the Bluetooth patches, anyone in range who knows its address can read it.</string>
+    <string name="chat_switch">Send chats to the watch</string>
+    <string name="chat_switch_caption">After a message: every 15 s for 5 minutes, then every 5 minutes</string>
+    <string name="chat_access">Allow notification access</string>
+    <string name="chat_access_body">Android asks you to allow Fit3 Toolkit to read notifications. Only KakaoTalk\'s are used, and only while this switch is on.</string>
+    <string name="chat_access_btn">Open settings</string>
+    <string name="chat_no_watch">Choose your watch first.</string>
+    <string name="chat_synced">%1$d rooms · last sync %2$s</string>
+    <string name="chat_failed">Last sync failed: %1$s</string>
+    <string name="chat_waiting">%1$d rooms · not synced yet</string>
+    <string name="chat_sync_now">Sync now</string>
+    <string name="chat_clear">Clear chats</string>
+    <string name="chat_clear_title">Clear the chats?</string>
+    <string name="chat_clear_body">The rooms and messages kept on this phone are deleted, and the watch gets an empty list.</string>
 </resources>
