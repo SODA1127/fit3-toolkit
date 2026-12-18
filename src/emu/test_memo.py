@@ -45,11 +45,17 @@ def main():
     res = []; ok = lambda name, cond, obs="": (res.append(bool(cond)), print("%s %s %s" % ("PASS" if cond else "FAIL", name, obs)))
     memo, app = build(); image = app[0]; ok("memo.c builds as an .f3x with the Korean and English layouts, under the 32 kB image limit", len(image) <= 32768, len(image))
     r = Rig(app); e = r.e; r.files["/user/hub/a00.f3x"] = memo; scr = r.create()
+    EMOJI = 0x20117380; ef = e.alloc(64); e.write(ef + 32, struct.pack("<HH", 0x2000, 0x4770))      # the firmware's emoji font (not made in the emulator): a stand-in that has no glyphs
+    e.write(ef, struct.pack("<IIii", ef + 33, ef + 33, 28, 4) + bytes(16)); e.write(EMOJI, struct.pack("<I", ef))           # get_glyph_dsc / get_glyph_bitmap: movs r0, #0; bx lr
 
     def open_app():
         r.rows = r.children(r.list); r.click([x for x in r.rows if r.alltext(x) == ["Memo"]][0]); return r.root()
     root = open_app(); lst = lambda: r.children(root)[1]
     title = lambda: r.alltext(root)[0]
+    st = e.u32(r.win + 16); words = [e.u32(st + o) for o in range(0, r.sizes[st] - 3, 4)]
+    kf = [st + 4 * i - 24 for i, v in enumerate(words) if v == ef]
+    tf = [st + 4 * i - 24 for i, v in enumerate(words) if kf and v == kf[0]]
+    ok("the text font falls back to a copy of ours, and that one to the firmware's emoji font", len(kf) == 1 and e.read(kf[0], 24) == e.read(r.font, 24) and len(tf) >= 1, (kf, tf))
     cards = lambda: [c for c in r.children(lst())[1:] if r.children(c)]          # after the New pill; the "No memos yet" label has no children
     card_text = lambda c: r.alltext(c)[0]
     ed = lambda: r.children(root)[2] if len(r.children(root)) > 2 else None

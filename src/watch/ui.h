@@ -9,6 +9,7 @@ typedef struct lv_obj lv_obj_t; typedef struct lv_timer lv_timer_t; typedef stru
 #define H static __attribute__((unused))
 
 #define F(addr, ret, args) ((ret (*) args)(addr | 1))
+#define emoji_font()                F(0x2c211864, const void *, (void))()    /* the firmware's emoji image font (28 px), 0 until it is made at boot; the fallback of its language fonts */
 #define lv_obj_create(p)            F(0x2c27cb84, lv_obj_t *, (lv_obj_t *))(p)
 #define lv_obj_del(o)               F(0x2c27b164, void, (lv_obj_t *))(o)
 #define lv_obj_set_size(o, w, h)    F(0x2c277b2c, void, (lv_obj_t *, i32, i32))(o, w, h)

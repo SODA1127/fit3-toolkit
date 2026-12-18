@@ -5,7 +5,9 @@
  * One layout per system language (kblang.h): QWERTY, QWERTZ or AZERTY, the letters the layout lacks on their own layer, and the multi-tap groups of that language (in Polish 2 = a b c ą ć).
  * Korean (a layout with `hangul` set): Dubeolsik on the letter layout and Cheonjiin on the pad; the jamo are put together into syllables (hangul.h). The text is then the committed text, buf[0..clen),
  * and the syllable being composed after it, rewritten on every key. The jamo of the keys are in our font; the syllables (11,172 of them) are drawn by the font of the stock reply rows
- * (app_get_font(0)), which takes its glyphs from the watch's own font files; the text field uses a copy of it whose fallback is our font (docs/replies.md).
+ * (app_get_font(0)), which takes its glyphs from the watch's own font files; the text field uses a copy of it whose fallback is a copy of our font (docs/replies.md).
+ * Emoji: the firmware draws them with an image font of its own (28 px, from /nand/system/image/emoji.res), the fallback it gives its language fonts; the copy of our font falls back to it, so the
+ * chain is stock font -> our font -> emoji (no emoji in a build without our font, nor in the emulator, where that font is not made).
  * Needs kblang.h and, for our font, KB_FONT_HEADER (src/watch/gen.py writes both). Freestanding C like the rest: no static data, the state lives in the user's block. */
 #ifndef F3_KBCORE_H
 #define F3_KBCORE_H
@@ -63,7 +65,7 @@ struct Kb {
     u32 tap_t; i32 tap_key; u8 tap_i;
     u8 mode, layer, shift, pending, tap_up, lang, lang_set, locked;   /* lang: the layout in use; lang_set: 0 follows the system language, else the user's choice + 1; locked: keys do nothing */
     Hg hg, hg_snap;                                              /* the snapshot is the state before a pad key's first press */
-    i32 view_h; const void *tf; u32 tfont[8];                    /* the font of the text field (tfont: the copy of the stock font with our font as its fallback) and the height of its window */
+    i32 view_h; const void *tf; u32 tfont[8], kfont[8];          /* the font of the text field (tfont: the copy of the stock font that falls back to kfont, the copy of ours that falls back to the emoji) and the height of its window */
     Key key[KB_KEYS]; int nkeys;
     char t_cnt[TXT_MAX];
 };
@@ -92,9 +94,12 @@ static i32 kb_lh(const void *font) { return *(const i32 *)((const u8 *)font + 8)
 #define KB_VIEW_H 58                                             /* two lines of our font */
 static void kb_text_font(Kb *k) {
     k->tf = KB_FONT; k->view_h = KB_VIEW_H;
+#ifdef KB_FONT_HEADER
+    { const u32 *kb = (const u32 *)KB_FONT; for (int i = 0; i < 8; i++) k->kfont[i] = kb[i]; k->kfont[6] = (u32)emoji_font(); k->tf = k->kfont; }    /* lv_font_t.fallback (+0x18) */
+#endif
     for (int j = 0; j < kb_nactive(); j++) if (KB_HG(&KB_LANGS[KB_ORDER[j]])) {          /* a Korean layout in use: the text field takes the font of the stock reply rows, which draws any syllable */
         const u32 *src = (const u32 *)app_get_font(0);
-        if (src) { for (int i = 0; i < 8; i++) k->tfont[i] = src[i]; k->tfont[6] = (u32)KB_FONT; k->tf = k->tfont;           /* lv_font_t.fallback (+0x18): what it lacks comes from ours (the jamo, ㆍ) */
+        if (src) { for (int i = 0; i < 8; i++) k->tfont[i] = src[i]; k->tfont[6] = (u32)k->tf; k->tf = k->tfont;           /* lv_font_t.fallback (+0x18): what it lacks comes from ours (the jamo, ㆍ) */
                    i32 lh = kb_lh(k->tf); k->view_h = 2 * lh > 64 ? 64 : 2 * lh < KB_VIEW_H ? KB_VIEW_H : 2 * lh; }
         break;
     }
