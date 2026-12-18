@@ -17,6 +17,8 @@ All firmware addresses used are in `docs/symbols.csv`.
 | `build_loader.py` | compiles `hub.c` (arm-none-eabi-gcc, `-Os`, freestanding), refuses libc/libgcc calls and any `.data`/`.bss`. |
 | `loader.ld` | linker script: `.text.entry` first (`world_create` is the first function), `.text.entry.*` kept, no `.data`/`.bss`. |
 | `test_score.c` | the scoring rules of `apps/tennis.c` on the PC (with sanitizers). |
+| `merge.h` | the rules of the Merge puzzle (`apps/merge.c`): slide, merge once per move, spawn, the end of a game; no LVGL. |
+| `test_merge.c` | `merge.h` on the PC (with sanitizers): every direction, merging once per move, the end of a game, a long random game. |
 | `test_hangul.c` | `hangul.h` on the PC (with sanitizers): both input methods, delete, and every one of the 11,172 syllables typed from its jamo. |
 
 ## How an app opens
