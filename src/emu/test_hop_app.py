@@ -20,11 +20,13 @@ def main():
     r.click([x for x in r.children(hub) if r.alltext(x) == ["Hop"]][0]); root = r.children(scr)[2]
     kids = lambda: r.children(root); page = lambda: kids()[2]; view = lambda: kids()[3]
     cards = r.children(page())
-    ok("the list: three stages, the first open, the others closed", [r.alltext(c) for c in cards] == [["1. Meadow", "New"], ["2. Caves", "Clear the one before"], ["3. Sky", "Clear the one before"]], [r.alltext(c) for c in cards])
+    ok("the list: three stages, the first open, the others closed", [r.alltext(c) for c in cards] == [["1. Meadow", "New"], ["2. Caves", "Locked"], ["3. Sky", "Locked"]], [r.alltext(c) for c in cards])
     r.click(cards[1]); ok("a closed stage does not open", r.text(kids()[0]) == "Hop")
     r.click(cards[0]); world = r.children(view())[0]
-    ok("the first stage: its name on top, Tap to start", r.text(kids()[0]) == "Meadow" and ["Tap to start", "Tap: jump. Hold: higher"] in [r.alltext(c) for c in r.children(view())], [r.alltext(c) for c in r.children(view())])
+    ok("the first stage: its name on top, Tap to start", r.text(kids()[0]) == "Meadow" and ["Tap to start", "Tap: jump", "Hold: higher"] in [r.alltext(c) for c in r.children(view())], [r.alltext(c) for c in r.children(view())])
     n = len(r.children(world)); ok("the world is drawn as boxes: ground, coins, walkers, Pip, the door (%d objects)" % n, 40 < n < 200, n)
+    def boxes(o): return [c for c in r.children(o)] + [g for c in r.children(o) for g in boxes(c)]
+    ok("no box of the world takes taps: a tap on the ground or on Pip reaches the view", not any(e.u32(o + 0x24) & 2 for o in boxes(world)) and not (e.u32(world + 0x24) & 2))
     pip = r.children(world)[-1]
     def at(o):                                                                    # the screen position of an object (lv_obj coords, after a layout)
         e.call(A["update_layout"], scr); x, y = e.u32(o + 0x14), e.u32(o + 0x18); return (x - (1 << 32) if x >> 31 else x, y - (1 << 32) if y >> 31 else y)

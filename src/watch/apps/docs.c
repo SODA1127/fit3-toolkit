@@ -106,9 +106,7 @@ static u32 docs_fit(Docs *s, lv_obj_t *l, u32 off, u32 *shown) {
 /* the page at `off` of the open document: the text that fits the screen; a tap on the right half turns on, on the left half back */
 static void docs_page(Docs *s) {
     lv_obj_clean(s->page); lv_obj_clear_flag(s->page, FL_SCROLLABLE); lv_obj_scroll_to_y(s->page, 0, 0);
-    s->prev = mk_box(s->page, 0, 0, SCREEN_W / 2, TEXT_H + 8, 0, C_BLACK); lv_obj_add_event_cb(s->prev, docs_turn_cb, 0, s);
-    s->next = mk_box(s->page, SCREEN_W / 2, 0, SCREEN_W / 2, TEXT_H + 8, 0, C_BLACK); lv_obj_add_event_cb(s->next, docs_turn_cb, 0, s);
-    lv_obj_t *l = mk_text(s->page, 10, 4, SCREEN_W - 20, s->lf, C_WHITE, ALIGN_LEFT, "");       /* over the halves; a label takes no taps */
+    lv_obj_t *l = mk_text(s->page, 10, 4, SCREEN_W - 20, s->lf, C_WHITE, ALIGN_LEFT, "");
     u32 n; s->end = docs_fit(s, l, s->off, &n);
     if (!n) lv_label_set_text(l, "(empty)");
     char m[24], *p = putn(m, s->d.size ? (s->end >= s->d.size ? 100 : s->end / (s->d.size / 100 + 1)) : 100, 1); put(p, "%");
@@ -116,6 +114,9 @@ static void docs_page(Docs *s) {
     mk_text(s->page, 0, y + 12, SCREEN_W, FT_SMALL, C_MUTED, ALIGN_CENTER, m);
     mk_text(s->page, 16, y + 12, 60, FT_SMALL, s->off ? C_WHITE : C_LINE, ALIGN_LEFT, "<");
     mk_text(s->page, SCREEN_W - 76, y + 12, 60, FT_SMALL, s->end < s->d.size ? C_WHITE : C_LINE, 3, ">");
+    /* the halves that turn, see-through, over everything: a tap on a label goes to its parent, so the text must not be over them */
+    s->prev = mk_box(s->page, 0, 0, SCREEN_W / 2, SCREEN_H - 44, 0, C_BLACK); set_bg_opa(s->prev, 0); lv_obj_add_event_cb(s->prev, docs_turn_cb, 0, s);
+    s->next = mk_box(s->page, SCREEN_W / 2, 0, SCREEN_W / 2, SCREEN_H - 44, 0, C_BLACK); set_bg_opa(s->next, 0); lv_obj_add_event_cb(s->next, docs_turn_cb, 0, s);
     s->pos[s->d.slot].size = s->d.size; s->pos[s->d.slot].off = s->off; docs_pos_save(s);
 }
 static void docs_open(Docs *s, int i) {

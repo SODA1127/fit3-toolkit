@@ -28,9 +28,9 @@ def main():
     def poll(): r.tick += 3100; r.timer_cb(); lay()
     r.click([x for x in r.children(r.list) if r.alltext(x) == ["Docs"]][0]); root = r.root()
     page = lambda: r.children(root)[1]; title = lambda: r.text(r.children(root)[0])
-    half = lambda k: r.children(page())[k]                                      # 0: the left half (back), 1: the right half (on)
+    half = lambda k: r.children(page())[-2 + k]                                 # the last two, over the rest: the left half (back), the right half (on)
     turn = lambda k: (r.click(half(k)), lay())
-    body = lambda: e.cstr(e.u32(r.children(page())[2] + 0x2c), 2048).encode("latin1").decode("utf-8", "replace")      # rig.text reads 512 bytes at most
+    body = lambda: e.cstr(e.u32(r.children(page())[0] + 0x2c), 2048).encode("latin1").decode("utf-8", "replace")      # rig.text reads 512 bytes at most
 
     ok("no file from the phone: the list says how to start", r.alltext(page()) == ["No documents", "On the phone: Share a file, then Fit3 Toolkit"], r.alltext(page()))
     t = D.fit(TEXT); md = D.fit(D.md_text("# 회의록\n\n- 첫째\n- 둘째\n"))
@@ -43,6 +43,7 @@ def main():
     r.click(cards[1]); lay()
     ok("a tap opens the document at its start, its title on top", title() == "긴 문서" and body().startswith("1번째 줄"), (title(), body()[:20]))
     first = body(); n1 = len(first.encode()); ok("a page is what fits the screen: less than the document, cut at a line break or a space", 0 < n1 < len(t) and first[-1:] in ("\n", " "), n1)
+    ok("the turning halves are the topmost objects, over the text (a tap on a label goes to its parent)", [r.children(page()).index(half(0)), r.children(page()).index(half(1))] == [len(r.children(page())) - 2, len(r.children(page())) - 1] and not r.alltext(half(1)))
     r.calls.clear(); turn(0); ok("on the first page a tap on the left half only buzzes", body() == first and ("motor", 4, 1) in r.calls, r.calls)
     turn(1); second = body()
     ok("a tap on the right half shows the next page, from where the first ended", t.decode().startswith(first + second) and second != first, second[:20])

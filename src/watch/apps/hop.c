@@ -48,6 +48,8 @@ static void sav_load(HopApp *s) {
 static void set_text(lv_obj_t *l, const char *t) { lv_label_set_text(l, t); }
 static void hud(HopApp *s) { char t[16], *p = put(t, "o "); p = putn(p, (u32)s->h.coins, 1); p = put(p, "/"); putn(p, s->L.nc, 1); set_text(s->coins, t); }
 
+/* a box of the world: it takes no taps, so a tap anywhere on the view reaches the view (a box under the finger would take it, and Pip would not jump) */
+static lv_obj_t *wbox(lv_obj_t *p, i32 x, i32 y, i32 w, i32 h, i32 r, u16 c) { lv_obj_t *o = mk_box(p, x, y, w, h, r, c); lv_obj_clear_flag(o, FL_CLICKABLE); return o; }
 /* the ground and blocks of the stage as rectangles: in each column the runs of one kind, merged with the same runs of the columns after */
 static void hop_build(HopApp *s) {
     const HopLevel *L = &s->L;
@@ -68,17 +70,17 @@ static void hop_build(HopApp *s) {
                 c2++;
             }
             i32 x = c * HOP_T, y = r * HOP_T, w = (c2 - c) * HOP_T, hh = (r2 - r) * HOP_T;
-            if (t == 1) { mk_box(s->world, x, y, w, hh, 0, C_DIRT); if (top) mk_box(s->world, x, y, w, 5, 0, C_GRASS); }
-            else { lv_obj_t *b = mk_box(s->world, x, y, w, hh, 2, C_BLOCK); mk_box(b, 2, 2, w - 4, hh - 4, 1, C_BLOCK_IN); }
+            if (t == 1) { wbox(s->world, x, y, w, hh, 0, C_DIRT); if (top) wbox(s->world, x, y, w, 5, 0, C_GRASS); }
+            else { lv_obj_t *b = wbox(s->world, x, y, w, hh, 2, C_BLOCK); wbox(b, 2, 2, w - 4, hh - 4, 1, C_BLOCK_IN); }
             r = r2;
         }
     }
     i32 gr = 0; while (gr < HOP_ROWS && !hop_tile(L, L->goal, gr)) gr++;           /* the door, on the ground at the goal */
-    lv_obj_t *d = mk_box(s->world, L->goal * HOP_T - 2, gr * HOP_T - 34, 20, 34, 4, C_DOOR); mk_box(d, 3, 3, 14, 31, 3, C_DOOR_IN);
-    for (int i = 0; i < L->nc && i < HOP_MAXC; i++) s->coin[i] = mk_box(s->world, L->coins[2 * i] * HOP_T + 3, L->coins[2 * i + 1] * HOP_T + 3, 10, 10, 5, C_COIN);
-    for (int i = 0; i < s->h.ne; i++) { s->walker[i] = mk_box(s->world, 0, 0, EW / HOP_S, EH / HOP_S, 6, C_WALKER); s->weye[i] = mk_box(s->walker[i], 2, 3, 5, 3, 1, C_WHITE); }
-    s->pip = mk_box(s->world, 0, 0, PW / HOP_S, PH / HOP_S, 5, C_PIP);
-    mk_box(s->pip, 6, 3, 4, 4, 2, C_WHITE); mk_box(s->pip, 8, 4, 2, 2, 1, C_BLACK); mk_box(s->pip, 3, 0, 5, 2, 1, C_LEAF);
+    lv_obj_t *d = wbox(s->world, L->goal * HOP_T - 2, gr * HOP_T - 34, 20, 34, 4, C_DOOR); wbox(d, 3, 3, 14, 31, 3, C_DOOR_IN);
+    for (int i = 0; i < L->nc && i < HOP_MAXC; i++) s->coin[i] = wbox(s->world, L->coins[2 * i] * HOP_T + 3, L->coins[2 * i + 1] * HOP_T + 3, 10, 10, 5, C_COIN);
+    for (int i = 0; i < s->h.ne; i++) { s->walker[i] = wbox(s->world, 0, 0, EW / HOP_S, EH / HOP_S, 6, C_WALKER); s->weye[i] = wbox(s->walker[i], 2, 3, 5, 3, 1, C_WHITE); }
+    s->pip = wbox(s->world, 0, 0, PW / HOP_S, PH / HOP_S, 5, C_PIP);
+    wbox(s->pip, 6, 3, 4, 4, 2, C_WHITE); wbox(s->pip, 8, 4, 2, 2, 1, C_BLACK); wbox(s->pip, 3, 0, 5, 2, 1, C_LEAF);
 }
 static void hop_draw(HopApp *s) {
     const Hop *h = &s->h;
@@ -94,8 +96,11 @@ static void hop_draw(HopApp *s) {
 }
 static void hop_note(HopApp *s, const char *a, const char *b) {
     if (s->note) lv_obj_del(s->note);
-    s->note = mk_box(s->view, 28, 96, 200, 96, 18, C_CARD); lv_obj_clear_flag(s->note, FL_CLICKABLE);
-    mk_text(s->note, 0, 18, 200, FT_SMALL, C_WHITE, ALIGN_CENTER, a); mk_text(s->note, 0, 54, 200, FT_SMALL, C_MUTED, ALIGN_CENTER, b);
+    s->note = mk_box(s->view, 18, 84, 220, 120, 18, C_CARD); lv_obj_clear_flag(s->note, FL_CLICKABLE);
+    mk_text(s->note, 0, 18, 220, FT_SMALL, C_WHITE, ALIGN_CENTER, a);
+    for (int i = 0; b[i]; i++) if (b[i] == '\n') { char t[40]; u32 k = (u32)i < 39 ? (u32)i : 39; mcopy(t, b, k); t[k] = 0;   /* two short lines, each on its own label: none wraps */
+        mk_text(s->note, 0, 56, 220, FT_SMALL, C_MUTED, ALIGN_CENTER, t); mk_text(s->note, 0, 86, 220, FT_SMALL, C_MUTED, ALIGN_CENTER, b + i + 1); return; }
+    mk_text(s->note, 0, 62, 220, FT_SMALL, C_MUTED, ALIGN_CENTER, b);
 }
 static void hop_unnote(HopApp *s) { if (s->note) lv_obj_del(s->note); s->note = 0; }
 
@@ -107,7 +112,7 @@ static void hop_play(HopApp *s, int k) {
     hop_build(s); hop_draw(s);
     set_text(s->title, s->L.name);
     s->state = S_READY; s->held = s->tap = 0;
-    hop_note(s, s->tries ? "Try again" : "Tap to start", "Tap: jump. Hold: higher");
+    hop_note(s, s->tries ? "Try again" : "Tap to start", "Tap: jump\nHold: higher");
 }
 static void hop_end(HopApp *s, int won) {
     if (won) {
@@ -147,7 +152,7 @@ static void hop_list(HopApp *s) {
         char t[24], *p = putn(t, (u32)k + 1, 1); p = put(p, ". "); put(p, L.name);
         mk_text(c, 18, 14, 210, FT_SMALL, open ? C_WHITE : C_MUTED, ALIGN_LEFT, t);
         char m[32]; p = m;
-        if (!open) p = put(p, "Clear the one before");
+        if (!open) p = put(p, "Locked");
         else if (s->sav.cleared[k]) { p = put(p, "Cleared  o "); p = putn(p, s->sav.best[k], 1); p = put(p, "/"); putn(p, L.nc, 1); }
         else put(p, "New");
         mk_text(c, 18, 46, 210, FT_SMALL, s->sav.cleared[k] ? C_GRASS : C_MUTED, ALIGN_LEFT, m);
