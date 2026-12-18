@@ -52,7 +52,7 @@ For the icons the hub keeps 2.1 kB per installed app in RAM while the hub window
 
 ## Limits and unknowns
 
-- **Code from the heap runs on the real watch**, with no cache maintenance (verified with blocks of 1.4 to 4 kB, including the 6 kB tennis file; not tried with the largest allowed image of 32 kB: `app_malloc` may refuse it,
+- **Code from the heap runs on the real watch**, with no cache maintenance (verified with blocks of 1.4 to 4 kB, the 6 kB tennis file and the 16 kB Memo image; not tried with the largest allowed image of 32 kB: `app_malloc` may refuse it,
   then the app does not open and the hub buzzes).
 - One format version, one firmware: R390XXU0AZA3. A new firmware needs a new `FW_ID` and a rebuild of every app (and a new hub).
 - At most 16 installed apps, an image of at most 32 kB, 8-byte aligned load address required.
