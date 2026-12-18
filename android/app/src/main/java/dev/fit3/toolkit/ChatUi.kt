@@ -10,7 +10,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import java.text.DateFormat
@@ -53,6 +59,33 @@ fun ChatSection(ok: Boolean) {
             TextButton({ clearing = true }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.chat_clear)) }
         }
     }
+    if (on) SodaSection()
     if (clearing) AlertDialog({ clearing = false }, title = { Text(stringResource(R.string.chat_clear_title)) }, text = { Text(stringResource(R.string.chat_clear_body)) },
         confirmButton = { TextButton({ clearing = false; Chat.clear(ctx) }) { Text(stringResource(R.string.chat_clear)) } }, dismissButton = { TextButton({ clearing = false }) { Text(stringResource(R.string.cancel)) } })
+}
+
+/** the agent console as a second source of rooms: its address, password and TOTP key, kept in the app's own preferences (no backup) */
+@Composable
+fun SodaSection() {
+    val ctx = LocalContext.current; val p = remember { ctx.getSharedPreferences("fit3", Context.MODE_PRIVATE) }
+    var on by remember { mutableStateOf(p.getBoolean("soda_on", false)) }
+    var url by remember { mutableStateOf(p.getString("soda_url", "") ?: "") }
+    var pw by remember { mutableStateOf("") }; var key by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<String?>(null) }; val scope = rememberCoroutineScope()
+    Heading(stringResource(R.string.soda_title))
+    Text(stringResource(R.string.soda_body), style = MaterialTheme.typography.bodySmall, color = muted)
+    SwitchRow(stringResource(R.string.soda_switch), on, { v -> on = v; p.edit().putBoolean("soda_on", v).apply(); Chat.refresh(ctx) })
+    if (!on) return
+    val saved = stringResource(R.string.soda_saved_secret)
+    OutlinedTextField(url, { url = it.trim(); p.edit().putString("soda_url", url).apply() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.soda_url)) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+    OutlinedTextField(pw, { pw = it; p.edit().putString("soda_password", it).apply() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.soda_password)) },
+        placeholder = { if (!p.getString("soda_password", "").isNullOrEmpty()) Text(saved) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+    OutlinedTextField(key, { key = it.trim(); p.edit().putString("soda_totp", key).apply() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.soda_totp)) },
+        placeholder = { if (!p.getString("soda_totp", "").isNullOrEmpty()) Text(saved) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+    val testing = stringResource(R.string.soda_testing)
+    SecondaryButton({ result = testing; scope.launch { val r = withContext(Dispatchers.IO) { Soda.test(ctx) }; result = r; if (r == "ok") Chat.refresh(ctx) } }, enabled = url.startsWith("https://") && result != testing) { Text(stringResource(R.string.soda_test)) }
+    result?.let { r -> Text(when (r) { "ok" -> stringResource(R.string.soda_test_ok); testing -> testing; else -> stringResource(R.string.soda_test_fail, r) }, style = MaterialTheme.typography.bodySmall,
+        color = if (r == "ok" || r == testing) muted else MaterialTheme.colorScheme.error) }
+    if (Soda.status.startsWith("error")) Text(stringResource(R.string.soda_test_fail, Soda.status.removePrefix("error ")), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 }

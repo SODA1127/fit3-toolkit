@@ -113,13 +113,15 @@ object Chat {
 
     /** the rooms for chatfile.encode_in, newest first */
     @Synchronized fun json(ctx: Context): String {
-        load(ctx); val a = JSONArray(); val cal = Calendar.getInstance()
-        for (r in rooms.values.sortedByDescending { it.updated }) {
-            a.put(JSONObject().put("key", key(r.tag)).put("title", r.title).put("group", r.group).put("can_reply", actions.containsKey(r.tag)).put("self", false).put("unread", r.unread)
+        load(ctx); val all = mutableListOf<JSONObject>(); val cal = Calendar.getInstance()
+        for (r in rooms.values) {
+            all.add(JSONObject().put("key", key(r.tag)).put("title", r.title).put("group", r.group).put("can_reply", actions.containsKey(r.tag)).put("self", false).put("unread", r.unread)
                 .put("messages", JSONArray().apply { r.msgs.forEach { m -> cal.timeInMillis = m.time
-                    put(JSONObject().put("who", m.who).put("sender", m.sender).put("text", m.text).put("minute", cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE))) } }))
+                    put(JSONObject().put("who", m.who).put("sender", m.sender).put("text", m.text).put("minute", cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE))) } })
+                .put("updated", r.updated))
         }
-        return a.toString()
+        all.addAll(Soda.json())                                                 // the agent console's sessions, when it is set up
+        return JSONArray(all.sortedByDescending { it.getLong("updated") }).toString()
     }
 
     /** a reply typed on the watch: sent through the room's Reply action; kept in the room as ours, or as not sent */
@@ -191,6 +193,7 @@ object ChatSync {
             val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager; val adapter = BtAdapter(bm.adapter ?: return)
             if (!Python.isStarted()) Python.start(AndroidPlatform(ctx))
             val py = Python.getInstance().getModule("f3_android")
+            if (Soda.refresh(ctx)) { dirty = true; activeUntil = System.currentTimeMillis() + ACTIVE }     // the agent's sessions moved: write, and keep looking often
             synchronized(Ops.bluetooth) { if (!Ops.busy.value) sync(ctx, p, addr, adapter, py) }
         } catch (e: Exception) {
             Chat.status.value = "error " + (e.message?.lineSequence()?.firstOrNull()?.take(200) ?: e.javaClass.simpleName)
@@ -204,7 +207,7 @@ object ChatSync {
                 val out = JSONArray(py.callAttr("chat_sync", addr, adapter, Chat.json(ctx), seq, ack, write).toString())
                 if (write) { p.edit().putLong("chat_seq", seq).apply(); dirty = false }
                 if (out.length() == 0) { Chat.status.value = "ok " + System.currentTimeMillis(); return }
-                for (i in 0 until out.length()) { val e = out.getJSONArray(i); Chat.reply(ctx, e.getLong(1), e.getString(2)); ack = maxOf(ack, e.getLong(0)) }
+                for (i in 0 until out.length()) { val e = out.getJSONArray(i); e.getLong(1).let { k -> if (Soda.owns(k)) Soda.reply(ctx, k, e.getString(2)) else Chat.reply(ctx, k, e.getString(2)) }; ack = maxOf(ack, e.getLong(0)) }
                 p.edit().putLong("chat_ack", ack).apply(); write = true; activeUntil = System.currentTimeMillis() + ACTIVE
             }
             Chat.status.value = "ok " + System.currentTimeMillis()
