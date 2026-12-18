@@ -51,13 +51,8 @@ def main():
     kb_ttf = None; kb_langs = list(kblang.LANGS) if a.kb_lang.strip() == "all" else [x.strip() for x in a.kb_lang.split(",") if x.strip()]
     bad = [x for x in kb_langs if x not in kblang.LANGS]
     if bad or not kb_langs: ap.error("--kb-lang: unknown or empty (%s); choose from %s or all" % (", ".join(bad), ", ".join(kblang.LANGS)))
-    if a.reply_keyboard:
-        kb_ttf = a.kb_font or os.environ.get("F3_KB_FONT") or subprocess.run(["fc-match", "-f", "%{file}", "Roboto:medium"], capture_output=True, text=True).stdout
-        if not kb_ttf or not os.path.isfile(kb_ttf) or "oboto" not in os.path.basename(kb_ttf) and not (a.kb_font or os.environ.get("F3_KB_FONT")): sys.exit("--reply-keyboard needs a Roboto TTF with the Polish letters: install Roboto or pass --kb-font")
     kb_ttf_ko = None
-    if a.reply_keyboard and kblang.hangul_chars(kb_langs):
-        kb_ttf_ko = a.kb_font_ko or os.environ.get("F3_KB_FONT_KO") or mkfont.find_korean_font()
-        if not kb_ttf_ko or not os.path.isfile(kb_ttf_ko): sys.exit("--kb-lang ko needs a Korean font for its jamo: install Noto Sans CJK KR (or NanumGothic) or pass --kb-font-ko")
+    if a.reply_keyboard: kb_ttf, kb_ttf_ko = gen.kb_fonts(kb_langs, a.kb_font, a.kb_font_ko)
     work = tempfile.mkdtemp(prefix="fit3_")
     loader, syms = make_loader(work, sl["window"], apps, hub, install, hub and not a.no_native_transitions, kb_ttf, kb_langs, kb_ttf_ko)
     label = a.label or ("Application Hub" if hub else {"tennis": "Tennis Score", "counter": "Counter", "dice": "Dice", "mars": "Mars Production"}[apps[0]])

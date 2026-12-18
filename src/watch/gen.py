@@ -47,3 +47,15 @@ def generate(apps, hub, outdir, install=False, host=False, kb_ttf=None, kb_langs
         open(os.path.join(outdir, "kblang.h"), "w").write(kblang.header(list(kb_langs)))
     open(os.path.join(outdir, "icons.h"), "w").write(icons_h()); open(os.path.join(outdir, "gen_apps.h"), "w").write(apps_h(apps, hub, install, host, bool(kb_ttf)))
     return outdir
+
+
+def kb_fonts(langs, kb_font=None, kb_font_ko=None):
+    """the fonts of the keyboard for the layouts `langs`: (a Roboto TTF, a Korean font or None). Looks at the arguments, then F3_KB_FONT / F3_KB_FONT_KO, then the installed fonts; SystemExit if one is missing"""
+    import subprocess, mkfont, kblang
+    ttf = kb_font or os.environ.get("F3_KB_FONT") or subprocess.run(["fc-match", "-f", "%{file}", "Roboto:medium"], capture_output=True, text=True).stdout
+    if not ttf or not os.path.isfile(ttf) or "oboto" not in os.path.basename(ttf) and not (kb_font or os.environ.get("F3_KB_FONT")): raise SystemExit("the keyboard needs a Roboto TTF with the Polish letters: install Roboto or pass --kb-font")
+    ko = None
+    if kblang.hangul_chars(list(langs)):
+        ko = kb_font_ko or os.environ.get("F3_KB_FONT_KO") or mkfont.find_korean_font()
+        if not ko or not os.path.isfile(ko): raise SystemExit("the Korean layout needs a Korean font for its jamo: install Noto Sans CJK KR (or NanumGothic) or pass --kb-font-ko")
+    return ttf, ko
