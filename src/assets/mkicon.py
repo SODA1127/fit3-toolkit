@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""mkicon.py: draws our own icons (tennis ball, app grid, plus, die; each on a coloured disc) in the style of the stock icons, as the raw body of an LVGL image.
+"""mkicon.py: draws our own icons (tennis ball, app grid, plus, die, planet, note; each on a coloured disc) in the style of the stock icons, as the raw body of an LVGL image.
 
     python3 -I src/assets/mkicon.py build/tennis_icon.bin [build/tennis_icon.png] [--kind tennis|hub|counter|dice]
 
@@ -19,7 +19,8 @@ KINDS = {"tennis": ((46, 128, 222), (30, 93, 182)),     # court blue
          "hub": ((64, 196, 150), (28, 140, 108)),       # green
          "counter": ((250, 168, 44), (226, 118, 22)),   # orange
          "dice": ((154, 104, 232), (104, 60, 190)),     # purple
-         "mars": ((214, 96, 52), (150, 52, 30))}        # rust red
+         "mars": ((214, 96, 52), (150, 52, 30)),        # rust red
+         "memo": ((250, 204, 64), (230, 156, 24))}      # note yellow
 WHITE = (255, 255, 255)
 
 
@@ -64,7 +65,14 @@ def _glyph_mars(x, y, rgb):
     return np.where(patch[..., None], np.array((86, 190, 98), float), rgb)
 
 
-GLYPHS = {"mars": _glyph_mars, "tennis": _glyph_tennis, "hub": _glyph_hub, "counter": _glyph_counter, "dice": _glyph_dice}
+def _glyph_memo(x, y, rgb):
+    rgb = np.where(_rr(x, y, 32, 32, 15.0, 19.0, 4.0)[..., None], np.array(WHITE, float), rgb)   # a white note with three lines of text, the last one short
+    lines = np.zeros(x.shape, bool)
+    for cy, hw in ((23, 9.0), (32, 9.0), (41, 5.5)): lines |= _rr(x, y, 32 - 9.0 + hw, cy, hw, 1.8, 1.8)
+    return np.where(lines[..., None], np.array(KINDS["memo"][1], float), rgb)
+
+
+GLYPHS = {"memo": _glyph_memo, "mars": _glyph_mars, "tennis": _glyph_tennis, "hub": _glyph_hub, "counter": _glyph_counter, "dice": _glyph_dice}
 
 
 def draw(kind="tennis", size=SIZE):
