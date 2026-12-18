@@ -81,18 +81,25 @@ static void docs_list(Docs *s) {
         mk_text(s->page, 10, 130, SCREEN_W - 20, FT_SMALL, C_MUTED, ALIGN_CENTER, "On the phone: Share a file, then Fit3 Toolkit");
         return;
     }
-    i32 lh = kb_lh(s->lf), rh = lh + 50, y = 0;
+    /* a card: the title (at most two lines, measured: the Korean font's lines are taller than its nominal height), the kind and size under it, the card as tall as both */
+    lv_obj_t *pr = mk_text(s->page, 0, 0, 226, s->lf, C_WHITE, ALIGN_LEFT, "가A"); lv_obj_update_layout(pr); i32 lh = lv_obj_get_height(pr); lv_obj_del(pr);
+    if (lh <= 0) lh = kb_lh(s->lf);
+    i32 y = 0;
     for (int i = 0; i < s->docs; i++) {
         DxDoc d; dx_doc(s->idx, (u32)i, &d);
-        lv_obj_t *c = s->row[i] = mk_box(s->page, 1, y, 254, rh, 20, C_CARD); lv_obj_add_event_cb(c, docs_open_cb, 0, s);
+        lv_obj_t *c = s->row[i] = mk_box(s->page, 1, y, 254, 80, 20, C_CARD); lv_obj_add_event_cb(c, docs_open_cb, 0, s);
         char t[80]; u32 n = d.tlen > 70 ? 70 : d.tlen; while (n < d.tlen && n && ((u8)d.title[n] & 0xc0) == 0x80) n--;
         mcopy(t, d.title, n); t[n] = 0;
-        lv_obj_t *l = mk_text(c, 14, 10, 226, s->lf, C_WHITE, ALIGN_LEFT, t); lv_label_set_long_mode(l, LONG_DOT); lv_obj_set_size(l, 226, lh);
+        lv_obj_t *l = mk_text(c, 14, 10, 226, s->lf, C_WHITE, ALIGN_LEFT, t); lv_obj_update_layout(l);
+        i32 th = lv_obj_get_height(l); if (th <= 0) th = lh;
+        if (th > 2 * lh) { lv_label_set_long_mode(l, LONG_DOT); lv_obj_set_size(l, 226, 2 * lh); th = 2 * lh; }
         char m[40], *p = put(m, d.kind == 2 ? "PDF" : d.kind == 1 ? "Markdown" : "Text"); if (d.nimg) p = put(p, "+img"); p = put(p, "  ");
         u32 kb = (d.size + 1023) / 1024; p = putn(p, kb ? kb : 1, 1); p = put(p, " kB");
         u32 at = docs_pos(s, &d); if (at) { p = put(p, "  "); p = putn(p, at / (d.size / 100 + 1), 1); p = put(p, "%"); }
-        mk_text(c, 14, 14 + lh, 226, FT_SMALL, C_MUTED, ALIGN_LEFT, m);
-        y += rh + 8;
+        lv_obj_t *ml = mk_text(c, 14, 10 + th + 4, 226, FT_SMALL, C_MUTED, ALIGN_LEFT, m); lv_obj_update_layout(ml);
+        i32 mh = lv_obj_get_height(ml), ch = 10 + th + 4 + (mh > 0 ? mh : 26) + 12;
+        lv_obj_set_size(c, 254, ch);
+        y += ch + 8;
     }
 }
 #define TEXT_H (SCREEN_H - 44 - 58)                              /* the text's room: no scrolling, a page is what fits */

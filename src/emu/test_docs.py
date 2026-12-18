@@ -40,6 +40,9 @@ def main():
     r.files[D.INDEX] = idx; poll()
     cards = r.children(page())
     ok("the list: a card per document with its kind and size", [r.alltext(c) for c in cards] == [["회의록", "Markdown  1 kB"], ["긴 문서", "PDF  %d kB" % ((len(t) + 1023) // 1024)]], [r.alltext(c) for c in cards])
+    box = lambda o: (e.u32(o + 0x14), e.u32(o + 0x18), e.u32(o + 0x1c), e.u32(o + 0x20))
+    fits = lambda c: (lambda t, m, cb: t[3] < m[1] and m[3] <= cb[3])(box(r.children(c)[0]), box(r.children(c)[1]), box(c))
+    ok("in a card the kind and size are under the title, and inside the card", all(fits(c) for c in cards), [(box(r.children(c)[0]), box(r.children(c)[1]), box(c)) for c in cards])
     r.click(cards[1]); lay()
     ok("a tap opens the document at its start, its title on top", title() == "긴 문서" and body().startswith("1번째 줄"), (title(), body()[:20]))
     first = body(); n1 = len(first.encode()); ok("a page is what fits the screen: less than the document, cut at a line break or a space", 0 < n1 < len(t) and first[-1:] in ("\n", " "), n1)
@@ -68,8 +71,11 @@ def main():
     r.files["/user/doc2.txt"] = tx; r.files["/user/di2_1.bin"] = im
     r.files["/user/doc3.txt"] = tx                                              # names an image that never arrived
     r.gesture(2); lay()
-    r.files[D.INDEX] = D.encode_index([{"slot": 2, "kind": "md", "size": len(tx), "title": "그림 문서", "images": ["x"]}, {"slot": 3, "kind": "md", "size": len(tx), "title": "빠진 그림", "nimg": 1},
+    r.files[D.INDEX] = D.encode_index([{"slot": 2, "kind": "md", "size": len(tx), "title": "그림 문서", "images": ["x"]}, {"slot": 3, "kind": "md", "size": len(tx), "title": "빠진 그림이 있는 아주 긴 제목의 문서입니다 두 줄을 넘어서 세 줄까지 가는 제목", "nimg": 1},
                                        {"slot": 1, "kind": "md", "size": len(md), "title": "회의록"}], 2); poll()
+    long = r.children(page())[1]
+    ok("a long title: two lines at most, the info under it, the card around both", fits(long) and box(r.children(long)[0])[3] - box(r.children(long)[0])[1] < 2 * 40 + 2, (box(r.children(long)[0]), box(r.children(long)[1]), box(long)))
+    ok("the cards do not overlap", all(box(a_)[3] < box(b_)[1] for a_, b_ in zip(r.children(page()), r.children(page())[1:])))
     ok("the list says which have images", [r.alltext(c)[1] for c in r.children(page())][:2] == ["Markdown+img  1 kB"] * 2, [r.alltext(c) for c in r.children(page())])
     r.click(r.children(page())[0]); lay()
     pill = [c for c in r.children(page()) if r.alltext(c) == ["Image 1"]]
